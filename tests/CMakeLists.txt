@@ -15,3 +15,7 @@ add_test(NAME wsm_app_sync_tests COMMAND wsm_app_sync_tests)
 add_executable(wsm_qmp_input_tests wsm_qmp_input_tests.cpp)
 target_link_libraries(wsm_qmp_input_tests PRIVATE wsm-core)
 add_test(NAME wsm_qmp_input_tests COMMAND wsm_qmp_input_tests)
+
+add_executable(wsm_webdav_tests wsm_webdav_tests.cpp)
+target_include_directories(wsm_webdav_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/wsm-runtime/include")
+add_test(NAME wsm_webdav_tests COMMAND wsm_webdav_tests)
