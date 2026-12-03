@@ -1,6 +1,7 @@
 #include "wsm/provisioner.hpp"
 #include "wsm/host_probe.hpp"
 #include "wsm/qmp_unix.hpp"
+#include "wsm/recovery_shell.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
 
@@ -32,12 +33,10 @@ std::string esc(const std::string& s) {
 
 // Colour-coded result channel. Recovery has no network and no shared disk, so a command's
 // outcome is reported by painting Terminal's window green (success) or red (failure), which
-// the host reads from a QMP screendump. Robust across fonts, languages and resolutions.
-constexpr const char* kColourFns =
-    "G(){ printf '\\033[42m'; printf '\\033[2J\\033[3J\\033[H'; i=0; while [ $i -lt 40 ]; do printf '%130s\\n' ''; i=$((i+1)); done; printf '\\033[0m'; };"
-    "R(){ printf '\\033[41m'; printf '\\033[2J\\033[3J\\033[H'; i=0; while [ $i -lt 40 ]; do printf '%130s\\n' ''; i=$((i+1)); done; printf '\\033[0m'; };";
-
+// the host reads from a QMP screendump (see wsm/recovery_shell.hpp). Robust across fonts,
+// languages and resolutions.
 enum class Verdict { None, Green, Red };
+enum class ScreenColour { None, Green, Red, Blue };   // Blue: a verified command has started
 
 } // namespace
 
@@ -234,29 +233,97 @@ static Verdict read_verdict(const std::vector<uint8_t>& px, int w, int h) {
     return Verdict::None;
 }
 
+// Any of the colours guest_shell's typed lines paint, blue included.
+static ScreenColour read_colour(const std::vector<uint8_t>& px, int w, int h) {
+    const Verdict v = read_verdict(px, w, h);
+    if (v == Verdict::Green) return ScreenColour::Green;
+    if (v == Verdict::Red) return ScreenColour::Red;
+    size_t blue = 0, total = static_cast<size_t>(w) * h;
+    for (size_t i = 0; i < total; i += 3) {
+        int r = px[i * 3], g = px[i * 3 + 1], b = px[i * 3 + 2];
+        if (b > 120 && b > r + 50 && b > g + 30) ++blue;
+    }
+    return blue / (total / 3.0) > 0.04 ? ScreenColour::Blue : ScreenColour::None;
+}
+
+// Keystrokes typed into Recovery's Terminal can be lost (usb-kbd under WHPX drops one now and
+// then, more often while the guest is busy), and a single lost character in a long command
+// made it a syntax error: "The disk for macOS couldn't be prepared" (issue #7). A command is
+// therefore never typed as-is. It is written to a guest file in small chunks, each checked
+// with cksum in the guest before it is kept (green) and typed again otherwise; the finished
+// file is checked again before it runs, and running it paints blue first, so a mistyped run
+// line is noticed and typed again too. Returns once the verified command has started; its
+// green/red verdict is then read with wait_verdict as before.
 bool Provisioner::guest_shell(const std::string& cmd) {
     wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
-    // Paint neutral first so a stale green from a previous command can't be misread.
-    std::string line = std::string(kColourFns) + " printf '\\033[0m'; printf '\\033[2J\\033[3J\\033[H'; ( " + cmd + " ) && G || R";
     log("guest$ " + cmd);
-    // Keystrokes reach the guest after type_ascii_text returns, so the previous command's green
-    // could still be on screen when the next verdict is read, and pass a command that hadn't
-    // even run yet. Clear to neutral first and wait until the screen really shows no verdict.
-    // (The leading empty line also absorbs a keystroke lost while Terminal's window comes up.)
-    if (!q.type_ascii_text("\nprintf '\\033[0m\\033[2J\\033[3J\\033[H'\n")) {
-        log("failed to send Recovery Terminal reset command");
+
+    auto colour_within = [this](int seconds) {
+        for (int i = 0; i < seconds; ++i) {
+            std::vector<uint8_t> px; int w = 0, h = 0;
+            if (screen_dump(px, w, h)) {
+                const ScreenColour c = read_colour(px, w, h);
+                if (c != ScreenColour::None) return c;
+            }
+            Sleep(1000);
+        }
+        return ScreenColour::None;
+    };
+    auto abandon_line = [&q] {   // drop a half-typed or unterminated line (open quote, etc.)
+        q.send_key_combo({"ctrl", "c"}, 40);
+        Sleep(500);
+    };
+    // Keystrokes reach the guest after type_ascii_text returns, so the previous line's colour
+    // could still be on screen when the next one is read. Clear to neutral and wait until the
+    // screen really shows none. (The leading empty line also absorbs a keystroke lost while
+    // Terminal's window comes up.)
+    auto clear_screen = [&]() {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            if (attempt > 0) abandon_line();
+            if (!q.type_ascii_text("\nprintf '\\033[0m\\033[2J\\033[3J\\033[H'\n")) continue;
+            for (int i = 0; i < 20; ++i) {
+                std::vector<uint8_t> px; int w = 0, h = 0;
+                if (screen_dump(px, w, h) && read_colour(px, w, h) == ScreenColour::None) return true;
+                Sleep(1000);
+            }
+        }
         return false;
+    };
+
+    const std::string script = wsm::core::build_recovery_script(cmd);
+    const auto chunks = wsm::core::split_recovery_chunks(script, 200);
+    for (int upload = 0; upload < 3; ++upload) {
+        bool uploaded = true;
+        for (size_t i = 0; i < chunks.size() && uploaded; ++i) {
+            bool kept = false;
+            for (int attempt = 0; attempt < 5 && !kept; ++attempt) {
+                if (!clear_screen()) { log("Recovery Terminal didn't clear"); continue; }
+                if (!q.type_ascii_text(wsm::core::build_recovery_chunk_line(chunks[i], i == 0) + "\n")) {
+                    log("failed to type into Recovery Terminal");
+                    continue;
+                }
+                const ScreenColour c = colour_within(30);
+                kept = c == ScreenColour::Green;
+                if (!kept) {
+                    log("command part " + std::to_string(i + 1) + "/" + std::to_string(chunks.size()) +
+                        (c == ScreenColour::Red ? " arrived damaged" : " got no answer") + "; typing it again");
+                    if (c == ScreenColour::None) abandon_line();
+                }
+            }
+            uploaded = kept;
+        }
+        if (!uploaded) break;   // five damaged copies of one part in a row: not a transient loss
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (!clear_screen()) { log("Recovery Terminal didn't clear"); continue; }
+            if (!q.type_ascii_text(wsm::core::build_recovery_run_line(script) + "\n")) continue;
+            if (colour_within(20) != ScreenColour::None) return true;   // blue, or already done
+            log("command didn't start; typing the run line again");
+            abandon_line();
+        }
+        log("the command in the guest didn't match; sending it again");
     }
-    for (int i = 0; i < 60; ++i) {
-        std::vector<uint8_t> px; int w = 0, h = 0;
-        if (screen_dump(px, w, h) && read_verdict(px, w, h) == Verdict::None) break;
-        Sleep(1000);
-    }
-    if (!q.type_ascii_text(line + "\n")) {
-        log("failed to send Recovery Terminal command");
-        return false;
-    }
-    return true;
+    log("couldn't get the command into Recovery Terminal intact");
+    return false;
 }
 
 // Waits for the colour verdict of the last guest_shell command.
