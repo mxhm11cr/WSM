@@ -85,7 +85,13 @@ private:
     double screen_fraction_nonblack() const;
     bool open_recovery_terminal();
     bool terminal_visible() const;                // Terminal's window is on the guest screen
-    bool guest_shell(const std::string& cmd);     // types into Recovery Terminal
+    // Types into Recovery Terminal; colours = also (re)define the G/R verdict functions.
+    bool guest_shell(const std::string& cmd, bool colours = true);
+    // Install steps from a read-only stick (src/wsm-guest/provision/wsm-install-steps.sh) so
+    // only a short line is typed; false = no stick, steps are typed in full.
+    bool attach_install_stick();
+    void install_step(const char* fn, const std::string& typed_fallback);
+    bool steps_on_stick_ = false;
     bool wait_for_marker(const std::string& marker_file, int timeout_s, const std::function<void(int)>& tick);
     uint64_t disk_bytes() const;
     void log(const std::string& line) const;

@@ -8,7 +8,7 @@ const steps = ["welcome", "runtime", "review", "install"];
 const S = { step: "welcome", runtime: "full", accepted: false, env: null, timer: null, shown: 0 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-async function api(path, opts) { const r = await fetch(API + path, opts); try { return await r.json(); } catch { return {}; } }
+async function api(path, opts) { try { const r = await fetch(API + path, opts); return await r.json(); } catch { return {}; } }
 const gb = (b) => (b / 1e9).toFixed(1).replace(/\.0$/, "") + " GB";
 const CHECK = `<svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg>`;
 
@@ -93,7 +93,8 @@ const VIEWS = {
     S.env = S.env || await api("/api/setup/plan");
     const e = S.env || {};
     const reuse = e.reuse_installer;
-    const lowSpace = !!(e.free_bytes && e.free_bytes < (e.disk_needed_bytes || 40e9));
+    const lowSpace = !!(e.free_bytes && e.free_bytes < (e.disk_needed_bytes || 80e9));
+    const noPlan = !("whpx_ready" in e);   // wsmd didn't answer: say so instead of a silent grey button
     const whpxUnavailable = e.whpx_ready === false;
     pane.innerHTML = `
       <h2>Ready when you are</h2>
@@ -103,7 +104,7 @@ const VIEWS = {
       <dl class="facts">
         <div class="fact"><dt>Runtime</dt><dd>${e.macos_name || "macOS Tahoe"}</dd></div>
         <div class="fact"><dt>Download</dt><dd>${reuse ? "Nothing" : gb(e.download_bytes || 0)}</dd></div>
-        <div class="fact"><dt>Space needed</dt><dd>About ${gb(e.disk_needed_bytes || 40e9)} on ${e.drive || "F:"}</dd></div>
+        <div class="fact"><dt>Space needed</dt><dd>About ${gb(e.disk_needed_bytes || 80e9)}${e.drive ? " on " + e.drive : ""}</dd></div>
         <div class="fact"><dt>Free space</dt><dd>${e.free_bytes ? gb(e.free_bytes) : "—"}</dd></div>
       </dl>
       <p class="lede">Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.</p>
@@ -115,8 +116,19 @@ const VIEWS = {
       warning.textContent = "Windows Hypervisor Platform is not available. Turn it on in Windows Features and restart Windows. If it still does not work, check virtualization in BIOS/UEFI and ensure the Windows hypervisor can start.";
       pane.appendChild(warning);
     }
-    foot(["Install", () => { S.accepted = true; startInstall(); }, true, lowSpace || whpxUnavailable],
-         ...(whpxUnavailable ? [["Check again", async () => { S.env = null; await go("review"); }]] : []),
+    if (lowSpace) {
+      const warning = document.createElement("div"); warning.className = "err";
+      warning.textContent = `Not enough free space on ${e.drive || "this drive"}: about ${gb(e.disk_needed_bytes)} is needed and ${gb(e.free_bytes)} is free. Free up space, or reinstall WSM on a drive with more room, then check again.`;
+      pane.appendChild(warning);
+    }
+    if (noPlan) {
+      const warning = document.createElement("div"); warning.className = "err";
+      warning.textContent = "WSM's background service didn't answer, so this PC couldn't be checked. Close WSM (including WSM in the system tray), open it again, then check again.";
+      pane.appendChild(warning);
+    }
+    const blocked = lowSpace || whpxUnavailable || noPlan;
+    foot(["Install", () => { S.accepted = true; startInstall(); }, true, blocked],
+         ...(blocked ? [["Check again", async () => { S.env = null; await go("review"); }]] : []),
          ["Back", () => go("runtime")]);
   },
 
