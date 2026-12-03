@@ -2,6 +2,7 @@ add_library(wsm-core STATIC
     src/host_probe.cpp
     src/vm_manager.cpp
     src/qmp_unix.cpp
+    src/recovery_shell.cpp
 )
 
 target_include_directories(wsm-core PUBLIC

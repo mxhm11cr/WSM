@@ -15,3 +15,7 @@ add_test(NAME wsm_app_sync_tests COMMAND wsm_app_sync_tests)
 add_executable(wsm_qmp_input_tests wsm_qmp_input_tests.cpp)
 target_link_libraries(wsm_qmp_input_tests PRIVATE wsm-core)
 add_test(NAME wsm_qmp_input_tests COMMAND wsm_qmp_input_tests)
+
+add_executable(wsm_recovery_shell_tests wsm_recovery_shell_tests.cpp)
+target_link_libraries(wsm_recovery_shell_tests PRIVATE wsm-core)
+add_test(NAME wsm_recovery_shell_tests COMMAND wsm_recovery_shell_tests)
