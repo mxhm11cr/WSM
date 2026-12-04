@@ -3,6 +3,7 @@
 #include "wsm/qmp_unix.hpp"
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/process_identity.hpp"
+#include "wsm/ssh_port.hpp"
 #include "wsm/vm_health.hpp"
 
 #include <windows.h>
@@ -140,8 +141,9 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
             return false;
         }
         std::lock_guard<std::mutex> l(mu_);
-        if (reims("stop " + vm_ + " --force") != 0 || reims("start " + vm_) != 0) {
-            err = "The stopped macOS runtime couldn't be restarted."; return false;
+        if (reims("stop " + vm_ + " --force") != 0 || !start_vm(err)) {
+            if (err.empty()) err = "The stopped macOS runtime couldn't be restarted.";
+            return false;
         }
         return done();
     }
@@ -158,9 +160,28 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
         if (ec) { err = "WSM couldn't preserve the stale runtime process record."; return false; }
     }
     apply_profile();
-    std::string out;
-    if (reims("start " + vm_, &out) != 0) { err = "The macOS runtime didn't start."; return false; }
+    if (!start_vm(err)) { if (err.empty()) err = "The macOS runtime didn't start."; return false; }
     return done();
+}
+
+// Moves the runtime off an SSH port that can't be opened (see ssh_port.hpp), then starts it.
+bool RuntimeHost::start_vm(std::string& err) {
+    err.clear();
+    if (vm_ == "wsm-default") {
+        // A QEMU just stopped can hold the port for a moment; don't mistake that for a reservation.
+        for (int i = 0; i < 20 && pid(); ++i) Sleep(500);
+        std::string note;
+        const int port = prepare_runtime_ssh_port(root_, vm_dir_, [this](int p) {
+            return reims("set " + vm_ + " --ssh-port " + std::to_string(p)) == 0;
+        }, &note);
+        if (!note.empty()) std::ofstream(root_ + "\\logs\\runtime.log", std::ios::app) << note << "\n";
+        if (!port) {
+            err = "WSM couldn't open a local network port for macOS. Ports may be reserved by Windows. Save a diagnostic report in Settings.";
+            return false;
+        }
+    }
+    std::string out;
+    return reims("start " + vm_, &out) == 0;
 }
 
 void RuntimeHost::apply_profile() {

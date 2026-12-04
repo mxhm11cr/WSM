@@ -4,6 +4,7 @@
 #include "wsm/qmp_unix.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
+#include "wsm/ssh_port.hpp"
 #include "wsm/setup_memory.hpp"
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/guest_app_path.hpp"
@@ -74,6 +75,7 @@ Provisioner::Provisioner(std::string root) : root_(std::move(root)) {
     reims_ctl_ = root_ + "\\cache\\cargo\\bin\\reims-ctl.exe";
     qemu_img_ = root_ + "\\runtime\\reims-ctl\\qemu\\current\\bin\\qemu-img.exe";
     share_dir_ = root_ + "\\fs";
+    ssh_port_ = read_ssh_port(root_);
     if (fs::exists(root_ + "\\runtime\\config\\runtime-ready.json")) {
         snap_.state = ProvState::Ready; snap_.percent = 100; snap_.title = "macOS is ready";
     }
@@ -206,6 +208,28 @@ bool Provisioner::vm_running() const {
     return wsm::core::QmpUnixClient(vm_dir_ + "\\qmp.sock").execute("{\"execute\":\"query-status\"}", resp, 1500);
 }
 
+// QEMU won't start at all when its SSH forward can't be opened, so the main runtime is first
+// moved to a port that can be (a copy under test keeps the port it was given).
+bool Provisioner::reims_start() {
+    start_error_.clear();
+    if (vm_ == "wsm-default") {
+        // A QEMU just stopped can hold the port for a moment; don't mistake that for a reservation.
+        for (int i = 0; i < 20 && vm_running(); ++i) Sleep(500);
+        std::string note;
+        const int port = prepare_runtime_ssh_port(root_, vm_dir_, [this](int p) {
+            return reims("set " + vm_ + " --ssh-port " + std::to_string(p)) == 0;
+        }, &note);
+        if (!note.empty()) log(note);
+        if (!port) {
+            start_error_ = "WSM couldn't open a local network port for macOS. Ports may be reserved by Windows "
+                           "(check `netsh int ipv4 show excludedportrange protocol=tcp`). Save a diagnostic report.";
+            return false;
+        }
+        ssh_port_ = port;
+    }
+    return reims("start " + vm_) == 0;
+}
+
 bool Provisioner::recover_paused_setup_vm() {
     std::string response;
     if (!wsm::core::QmpUnixClient(vm_dir_ + "\\qmp.sock").execute("{\"execute\":\"query-status\"}", response, 1500)) return false;
@@ -220,7 +244,7 @@ bool Provisioner::recover_paused_setup_vm() {
         return true;
     }
     log("setup runtime stopped (" + state + "); restarting the existing disk, attempt " + std::to_string(setup_crash_restarts_));
-    if (reims("stop " + vm_ + " --force") != 0 || reims("start " + vm_) != 0)
+    if (reims("stop " + vm_ + " --force") != 0 || !reims_start())
         fail("WSM couldn't restart the stopped macOS runtime. Your installer and disk are preserved.");
     return true;
 }
@@ -374,7 +398,18 @@ bool Provisioner::step_create_runtime() {
     const std::string source = p.reuse_installer
         ? " --installer \"" + p.installer_path + "\""
         : " --macos tahoe --offline";
-    int rc = reims("create wsm-default" + source + " --memory " + memory_arg + " --cpus 4 --ssh-port 2222 --network false --audio false", &create_output);
+    // No vm.toml yet: this only picks and saves a port that can be opened.
+    std::string note;
+    const int port = prepare_runtime_ssh_port(root_, vm_dir_, [](int) { return true; }, &note);
+    if (!note.empty()) log(note);
+    if (!port) {
+        fail("WSM couldn't open a local network port for macOS. Ports may be reserved by Windows "
+             "(check `netsh int ipv4 show excludedportrange protocol=tcp`). Save a diagnostic report.");
+        return false;
+    }
+    ssh_port_ = port;
+    int rc = reims("create wsm-default" + source + " --memory " + memory_arg + " --cpus 4 --ssh-port " +
+                   std::to_string(ssh_port_) + " --network false --audio false", &create_output);
     if (rc != 0) {
         if (create_output.find("a VM named wsm-default already exists") != std::string::npos)
             fail("A WSM runtime with this name is already registered elsewhere. Save a diagnostic report so the existing runtime can be located safely.");
@@ -392,7 +427,10 @@ bool Provisioner::step_create_runtime() {
 bool Provisioner::step_boot_recovery(bool* setup_detected) {
     if (setup_detected) *setup_detected = false;
     set(ProvState::BootingRecovery, 42, "Starting the macOS installer");
-    if (!vm_running() && reims("start wsm-default") != 0) { fail("The macOS installer didn't start."); return false; }
+    if (!vm_running() && !reims_start()) {
+        fail(start_error_.empty() ? "The macOS installer didn't start." : start_error_);
+        return false;
+    }
     // Recovery's desktop is a mostly-dark full-screen picture; wait until it has drawn and settled.
     // On a retry of an already-installed macOS, sshd can answer while the screen is still on the
     // Apple boot logo (< 2% lit); detect that here so retries never time out at 42%.
@@ -540,7 +578,7 @@ bool Provisioner::step_wait_first_boot() {
         }
         if (!vm_running()) {  // the guest powered off rather than restarting: start it again
             log("runtime stopped during install; starting it again");
-            reims("start wsm-default");
+            reims_start();
             continue;
         }
         if (recover_paused_setup_vm()) {
@@ -735,7 +773,7 @@ bool Provisioner::restart_vm() {
     for (int i = 0; i < 30 && vm_running(); ++i) Sleep(1000);
     Sleep(3000);
     for (int t = 0; t < 4; ++t) {
-        if (reims("start " + vm_) == 0) return true;
+        if (reims_start()) return true;
         log("start failed, retrying");
         reims("stop " + vm_ + " --force");
         Sleep(5000);
@@ -1024,7 +1062,7 @@ bool Provisioner::wait_for_first_sign_in() {
                     return false;
                 }
                 log("runtime stopped during first sign-in; starting it again (attempt " + std::to_string(stopped_restarts) + ")");
-                reims("start " + vm_);
+                reims_start();
                 welcome_since = -1;
                 ssh_stalled_since = -1;
                 Sleep(5000);
@@ -1164,7 +1202,7 @@ bool Provisioner::repair_first_boot(const std::string& vm, int ssh_port, std::st
             else set(ProvState::Ready, 100, "macOS is set up for WSM");
         }
         vm_ = "wsm-default";
-        ssh_port_ = 2222;
+        ssh_port_ = read_ssh_port(root_);
         vm_dir_ = root_ + "\\runtime\\reims-ctl\\vms\\wsm-default";
         running_ = false;
     });
@@ -1241,7 +1279,10 @@ void Provisioner::run() {
     }
     if (fs::exists(vm_dir_ + "\\wsm-installing") && !vm_running()) {
         log("retry: continuing the installation already launched on the existing disk");
-        if (reims("start wsm-default") != 0) { fail("The existing macOS installation couldn't be resumed. Save a diagnostic report."); return; }
+        if (!reims_start()) {
+            fail(start_error_.empty() ? "The existing macOS installation couldn't be resumed. Save a diagnostic report." : start_error_);
+            return;
+        }
     }
     if (vm_running() && ssh_ok(10000, false)) {
         log("retry: existing macOS account is reachable; continuing first sign-in without reinstalling");

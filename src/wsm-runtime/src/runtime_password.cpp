@@ -2,6 +2,7 @@
 #include "wsm/runtime_password.hpp"
 #include "wsm/guest_app_path.hpp"
 #include "wsm/ssh_private_key.hpp"
+#include "wsm/ssh_port.hpp"
 #include "wsm/ssh_tools.hpp"
 #include <windows.h>
 #include <filesystem>
@@ -36,7 +37,8 @@ int run_guest_script(const std::string& root, const std::string& script) {
     std::string key = ssh_private_key_path(root);
     if (key.empty()) { CloseHandle(read_pipe); CloseHandle(write_pipe); CloseHandle(nul); return -1; }
     std::string cmd = ssh_tool_command("ssh") + " -T -i \"" + key +
-        "\" -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
+        "\" -p " + std::to_string(read_ssh_port(root)) +
+        " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
         " -o LogLevel=ERROR -o ConnectTimeout=8 wsm@127.0.0.1 /bin/sh -s";
     STARTUPINFOA si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE; si.hStdInput = read_pipe; si.hStdOutput = nul; si.hStdError = nul;

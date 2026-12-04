@@ -2,6 +2,7 @@
 #include "wsm/window_streamer.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
+#include "wsm/ssh_port.hpp"
 #include "wsm/ssh_tools.hpp"
 #include "wsm/qmp_unix.hpp"
 #include "wsm/runtime_desktop.hpp"
@@ -247,7 +248,8 @@ WindowStreamer::~WindowStreamer() { stop(); }
 
 std::string WindowStreamer::ssh_base() const {
     return ssh_tool_command("ssh") + " -i " + quote_arg(ssh_private_key_path(root_)) +
-           " -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+           " -p " + std::to_string(read_ssh_port(root_)) +
+           " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
            " -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 wsm@127.0.0.1 ";
 }
 
@@ -299,7 +301,8 @@ int WindowStreamer::guest_exec(const std::string& command, std::string* out, uin
 int WindowStreamer::scp(const std::string& from, const std::string& to, uint32_t timeout_ms) const {
     std::string cmd = ssh_tool_command("scp") + " -q -i " +
                       quote_arg(ssh_private_key_path(root_)) +
-                      " -P 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
+                      " -P " + std::to_string(read_ssh_port(root_)) +
+                      " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
                       " -o LogLevel=ERROR -o ConnectTimeout=10 " + quote_arg(from) + " " + quote_arg(to);
     Proc p;
     if (!spawn(cmd, p)) return -1;

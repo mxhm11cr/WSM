@@ -14,6 +14,7 @@
 #include "wsm/provisioner.hpp"
 #include "wsm/webdav_server.hpp"
 #include "wsm/runtime_host.hpp"
+#include "wsm/ssh_port.hpp"
 #include "wsm/window_streamer.hpp"
 #include "wsm/app_installer.hpp"
 #include "wsm/diagnostic_output.hpp"
@@ -1072,10 +1073,11 @@ int main() {
             else resp = http_response(400, "Bad Request", "{\"ok\":false,\"error\":\"" + json_escape_str(err) + "\"}");
         } else if (method == "POST" && path == "/api/setup/repair") {
             // Re-runs macOS's first-boot setup for WSM (account, key, auto-login, sudo) on an
-            // installed runtime. Body: "<vm> <ssh port>" (default "wsm-default 2222"); another
+            // installed runtime. Body: "<vm> <ssh port>" (default "wsm-default" on its saved
+            // port, runtime\config\ssh-port); another
             // VM is for testing the step on a copy. Progress: GET /api/setup/progress.
             std::string body = extract_http_body(req), vm_name = "wsm-default";
-            int port = 2222;
+            int port = wsm::runtime::read_ssh_port(wsm_root);
             {
                 std::istringstream in(body);
                 std::string v; int p = 0;

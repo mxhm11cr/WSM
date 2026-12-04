@@ -82,6 +82,7 @@ private:
     bool click_blue_button(int* clicked_step = nullptr); // Apple's first-run "Get Started"/"Continue", if on screen
 
     // helpers
+    bool reims_start();             // on an SSH port that can be opened (the main runtime)
     int reims(const std::string& args, std::string* out = nullptr) const;
     bool vm_running() const;
     bool recover_paused_setup_vm();
@@ -96,7 +97,8 @@ private:
 
     std::string root_, vm_dir_, reims_ctl_, qemu_img_, share_dir_;
     std::string vm_ = "wsm-default";
-    int ssh_port_ = 2222;
+    int ssh_port_ = 0;              // runtime\config\ssh-port (see ssh_port.hpp)
+    std::string start_error_;       // why reims_start couldn't start the runtime, when known
     int setup_crash_restarts_ = 0;
     mutable std::mutex mu_;
     mutable ProvSnapshot snap_;

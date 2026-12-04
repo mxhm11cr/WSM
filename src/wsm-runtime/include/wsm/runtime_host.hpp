@@ -51,6 +51,7 @@ public:
 
 private:
     int reims(const std::string& args, std::string* out = nullptr) const;
+    bool start_vm(std::string& err);   // reims-ctl start, on an SSH port that can be opened
     void apply_profile();   // once per runtime: WSM's QEMU options (VNC frames, zero detection)
     uint32_t pid() const;
 

@@ -7,6 +7,7 @@ add_library(wsm-appman STATIC
     src/window_streamer.cpp
     src/setup_assistant.cpp
     src/runtime_storage.cpp
+    src/ssh_port.cpp
     src/app_installer.cpp
     src/webdav_server.cpp
 )
