@@ -525,6 +525,12 @@ bool Provisioner::step_wait_first_boot() {
     int last_detail_minute = -1;
     int last_wake = -60;
     bool first_poll = true;
+    // Language-independent "setup is waiting for you" evidence, in case no reference screen
+    // matches (see the card check further down).
+    uint64_t last_disk = disk_bytes();
+    int last_disk_change = 0;
+    SetupCard previous_card{};
+    int card_since = -1;
     for (int t = 0; t < 4 * 3600;) {
         if (!first_poll) {
             const int interval = t < 180 ? 5 : 10;
@@ -583,6 +589,35 @@ bool Provisioner::step_wait_first_boot() {
             return false;
         }
         uint64_t now = disk_bytes();
+        // Every Setup Assistant screen draws the same centered card whatever the interface
+        // language is, while the reference samples only exist for screens captured in English.
+        // A card that stays put on a disk that stopped growing therefore means macOS finished
+        // installing and is waiting for first-run setup, even when nothing matches; without this
+        // that case waits out the whole four hours (issues #82, #84, #86, #88).
+        const SetupCard card = captured ? detect_setup_card(frame.data(), frame_w, frame_h) : SetupCard{};
+        if (card.width > 0 && same_setup_card(card, previous_card)) {
+            if (card_since < 0) card_since = t;
+        } else {
+            card_since = card.width > 0 ? t : -1;
+        }
+        // disk_bytes() is 0 when the image cannot be read; that is not evidence of a quiet disk.
+        if (now == 0) last_disk_change = t;
+        else if (now > last_disk) { last_disk = now; last_disk_change = t; }
+        const int quiet_seconds = t - last_disk_change;
+        const int stable_seconds = card_since < 0 ? 0 : t - card_since;
+        if (captured && setup_card_means_finished(card, previous_card, frame_w, frame_h,
+                                                  stable_seconds, quiet_seconds)) {
+            Sleep(2000);
+            std::vector<uint8_t> confirmation; int cw = 0, ch = 0;
+            if (screen_dump(confirmation, cw, ch) &&
+                same_setup_card(card, detect_setup_card(confirmation.data(), cw, ch))) {
+                log("macOS first-run setup detected by its card geometry; continuing without a reference match");
+                std::error_code ec;
+                fs::remove(vm_dir_ + "\\wsm-installing", ec);
+                return true;
+            }
+        }
+        previous_card = card;
         const uint64_t grown_bytes = now > start ? now - start : 0;
         double grown = static_cast<double>(grown_bytes) / (14.0 * 1024 * 1024 * 1024);
         {
