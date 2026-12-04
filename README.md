@@ -48,7 +48,7 @@ https://github.com/user-attachments/assets/dc418428-faef-4d71-acfd-998a7267f0c0
 
 ### Installation
 
-1. Download [WSM-Setup-0.2.1.exe](https://github.com/mxhm11cr/WSM/releases/latest).
+1. Download [WSM-Setup-0.2.3.exe](https://github.com/mxhm11cr/WSM/releases/latest).
 2. Run the installer and choose where to install WSM.
 3. Open WSM and follow the setup wizard to prepare the macOS runtime.
 4. Add a supported app or choose a built-in app from the library, then launch it from WSM or its shortcut.
