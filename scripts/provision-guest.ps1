@@ -15,12 +15,12 @@ $ErrorActionPreference = 'Stop'
 
 if ($DeployAgent) {
     Write-Host "==> Deploying wsm-guest-agent to guest ($GuestUser@127.0.0.1:$SshPort)..."
-    scp -P $SshPort -o StrictHostKeyChecking=no `
+    scp -P $SshPort -o StrictHostKeyChecking=accept-new `
         "F:\WSM\src\wsm-guest-agent\wsm_guest_agent.m" `
         "F:\WSM\src\wsm-guest-agent\com.wsm.guestagent.plist" `
         "F:\WSM\src\wsm-guest-agent\install-in-guest.sh" `
         "${GuestUser}@127.0.0.1:/tmp/"
-    ssh -p $SshPort -o StrictHostKeyChecking=no "${GuestUser}@127.0.0.1" "chmod +x /tmp/install-in-guest.sh && /tmp/install-in-guest.sh"
+    ssh -p $SshPort -o StrictHostKeyChecking=accept-new "${GuestUser}@127.0.0.1" "chmod +x /tmp/install-in-guest.sh && /tmp/install-in-guest.sh"
     Write-Host "==> Guest agent deployed and running!"
     exit 0
 }

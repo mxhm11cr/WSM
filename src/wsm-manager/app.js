@@ -347,6 +347,8 @@ async function pollInstall() {
 // Drop a Mac app anywhere on the window to install it. The page can't see file paths, so it
 // hands the files to WSM's window, which posts the real path back.
 window.chrome?.webview?.addEventListener("message", (e) => {
+  if (e.origin && e.origin !== location.origin) return;
+  if (!e.data || typeof e.data !== "object") return;
   if (e.data?.installPath) installFile(e.data.installPath);
   if (e.data?.type !== "runtimePassword") return;
   const message = $("password-message");

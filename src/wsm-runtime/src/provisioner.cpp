@@ -4,6 +4,7 @@
 #include "wsm/qmp_unix.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
+#include "wsm/protected_secret.hpp"
 #include "wsm/setup_memory.hpp"
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/guest_app_path.hpp"
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <sstream>
 
@@ -236,8 +238,12 @@ bool Provisioner::screen_dump(std::vector<uint8_t>& rgb, int& w, int& h) const {
     std::ifstream f(ppm, std::ios::binary);
     std::string magic; int maxv = 0;
     f >> magic >> w >> h >> maxv; f.get();
-    if (magic != "P6" || w <= 0 || h <= 0) return false;
-    rgb.resize(static_cast<size_t>(w) * h * 3);
+    constexpr int max_dimension = 8192;
+    if (magic != "P6" || w <= 0 || h <= 0 || w > max_dimension || h > max_dimension || maxv != 255) return false;
+    const size_t width = static_cast<size_t>(w), height = static_cast<size_t>(h);
+    constexpr size_t max_size = std::numeric_limits<size_t>::max();
+    if (height > max_size / width || width * height > max_size / 3) return false;
+    rgb.resize(width * height * 3);
     f.read(reinterpret_cast<char*>(rgb.data()), rgb.size());
     return static_cast<size_t>(f.gcount()) == rgb.size();
 }
@@ -699,14 +705,26 @@ bool Provisioner::make_payload(std::string& dir, std::string& err) {
     // OpenSSH refuses a private key other accounts can read.
     if (ssh_private_key_path(root_).empty()) { err = "WSM couldn't protect its private SSH key."; return false; }
     // The runtime account's password (only for auto-login; WSM itself logs in with the key).
-    std::string pw = read_all(pwfile);
-    while (!pw.empty() && (pw.back() == '\n' || pw.back() == '\r' || pw.back() == ' ')) pw.pop_back();
+    const std::string stored_password = read_all(pwfile);
+    std::string pw;
+    bool legacy_password = false;
+    if (!stored_password.empty() && !unprotect_secret(stored_password, pw, legacy_password)) {
+        err = "WSM couldn't decrypt the runtime password for this Windows account."; return false;
+    }
+    if (legacy_password) while (!pw.empty() && (pw.back() == '\n' || pw.back() == '\r' || pw.back() == ' ')) pw.pop_back();
     if (pw.empty()) {
         static const char cs[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
         std::random_device rd;   // MSVC: rand_s, a CSPRNG
         for (int i = 0; i < 20; ++i) pw.push_back(cs[rd() % (sizeof(cs) - 1)]);
-        std::ofstream(pwfile, std::ios::binary | std::ios::trunc) << pw;
     }
+    if (legacy_password || stored_password.empty()) {
+        std::string encrypted;
+        if (!protect_secret(pw, encrypted)) { err = "WSM couldn't protect the runtime password."; return false; }
+        std::ofstream saved(pwfile, std::ios::binary | std::ios::trunc);
+        saved.write(encrypted.data(), static_cast<std::streamsize>(encrypted.size()));
+        saved.close();
+    }
+    if (!restrict_to_current_account(pwfile)) { err = "WSM couldn't restrict access to the runtime password."; return false; }
     dir = root_ + "\\cache\\tmp\\wsm-payload";
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
@@ -830,8 +848,10 @@ bool Provisioner::boot_into_recovery() {
 bool Provisioner::request_guest_restart() const {
     const std::string key = ssh_private_key_path(root_);
     if (key.empty()) return false;
+    const std::string host_keys = ssh_host_key_options(root_);
+    if (host_keys.empty()) return false;
     const std::string cmd = ssh_tool_command("ssh") + " -i \"" + key + "\"" +
-        " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+        " -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys + " -o LogLevel=ERROR"
         " -o ConnectTimeout=8 -p " + std::to_string(ssh_port_) +
         " wsm@127.0.0.1 \"sudo -n /sbin/shutdown -r now\"";
     return run_quiet(cmd, 15000) == 0;
@@ -840,8 +860,10 @@ bool Provisioner::request_guest_restart() const {
 bool Provisioner::ssh_ok(uint32_t timeout_ms, bool require_desktop) const {
     const std::string key = ssh_private_key_path(root_);
     if (key.empty()) return false;
+    const std::string host_keys = ssh_host_key_options(root_);
+    if (host_keys.empty()) return false;
     std::string cmd = ssh_tool_command("ssh") + " -i \"" + key + "\"" +
-                      " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+                      " -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys + " -o LogLevel=ERROR"
                       " -o ConnectTimeout=8 -p " + std::to_string(ssh_port_) +
                       // sshd answers before anyone is signed in: ready means WSM's account owns the
                       // desktop (auto-login got past any first-run screen) and sudo needs no password.
@@ -856,8 +878,10 @@ bool Provisioner::ssh_ok(uint32_t timeout_ms, bool require_desktop) const {
 bool Provisioner::ssh_signin_status(uint32_t timeout_ms, std::string& summary) const {
     const std::string key = ssh_private_key_path(root_);
     if (key.empty()) return false;
+    const std::string host_keys = ssh_host_key_options(root_);
+    if (host_keys.empty()) return false;
     const std::string cmd = ssh_tool_command("ssh") + " -i \"" + key + "\"" +
-        " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+        " -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys + " -o LogLevel=ERROR"
         " -o ConnectTimeout=8 -p " + std::to_string(ssh_port_) +
         " wsm@127.0.0.1 \"sudo -n true && echo console=$(stat -f %Su /dev/console) "
         "finder=$(pgrep -x Finder | wc -l | tr -d ' ') "
@@ -988,8 +1012,10 @@ bool Provisioner::wait_for_first_sign_in() {
     auto unstick_account_updater = [&]() {
         const std::string key = ssh_private_key_path(root_);
         if (key.empty()) return false;
+        const std::string host_keys = ssh_host_key_options(root_);
+        if (host_keys.empty()) return false;
         const std::string cmd = ssh_tool_command("ssh") + " -i \"" + key + "\"" +
-            " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+            " -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys + " -o LogLevel=ERROR"
             " -o ConnectTimeout=8 -p " + std::to_string(ssh_port_) +
             " wsm@127.0.0.1 \"V=$(defaults read /System/Library/CoreServices/SystemVersion ProductVersion 2>/dev/null); "
             "B=$(defaults read /System/Library/CoreServices/SystemVersion ProductBuildVersion 2>/dev/null); "

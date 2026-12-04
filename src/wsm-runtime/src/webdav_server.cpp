@@ -163,12 +163,17 @@ struct Conn {
         return true;
     }
     template <class F> bool read_chunked(F&& sink) {
+        constexpr uint64_t max_body = 64ull * 1024 * 1024 * 1024;
+        uint64_t total = 0;
         for (;;) {
             std::string line;
             if (!read_line(line)) return false;
-            uint64_t n = std::strtoull(line.c_str(), nullptr, 16);
+            char* end = nullptr;
+            uint64_t n = std::strtoull(line.c_str(), &end, 16);
+            if (end == line.c_str() || (*end != '\0' && *end != ';') || n > max_body - total) return false;
             if (n == 0) { std::string t; while (read_line(t) && !t.empty()) {} return true; }
             if (!read_body(n, sink)) return false;
+            total += n;
             std::string crlf;
             if (!read_line(crlf)) return false;
         }
@@ -348,7 +353,9 @@ void WebDavServer::serve(uintptr_t sock) {
             rl >> r.method >> r.path >> r.version;
         }
         bool bad = false;
+        size_t header_count = 0, header_bytes = 0;
         while (c.read_line(line) && !line.empty()) {
+            if (++header_count > 100 || (header_bytes += line.size()) > 65536) { bad = true; break; }
             size_t colon = line.find(':');
             if (colon == std::string::npos) { bad = true; continue; }
             std::string v = line.substr(colon + 1);
@@ -358,7 +365,12 @@ void WebDavServer::serve(uintptr_t sock) {
         if (bad || r.method.empty()) break;
         const bool close_after = lower(r.header("connection")) == "close";
         const bool chunked = lower(r.header("transfer-encoding")).find("chunked") != std::string::npos;
-        const uint64_t clen = std::strtoull(r.header("content-length").c_str(), nullptr, 10);
+        constexpr uint64_t max_body = 64ull * 1024 * 1024 * 1024;
+        const std::string content_length = r.header("content-length");
+        char* length_end = nullptr;
+        const uint64_t clen = content_length.empty() ? 0 : std::strtoull(content_length.c_str(), &length_end, 10);
+        if ((!content_length.empty() && (length_end == content_length.c_str() || *length_end != '\0')) || clen > max_body) bad = true;
+        if (bad) { send_all(s, response(400, "Bad Request")); break; }
 
         // Reads (or skips) the body before answering, so the connection stays in step.
         std::string small_body;

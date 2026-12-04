@@ -54,6 +54,8 @@ __pycache__/
 # Per-machine runtime state and secrets (guest SSH key and password), never committed.
 runtime/base/
 runtime/config/guest/
+runtime/config/api-token
+runtime/config/api-token-v2
 runtime/config/license-acceptance.json
 runtime/config/runtime-ready.json
 runtime/config/apps.json
@@ -67,3 +69,6 @@ runtime/config/share-token
 runtime/config/share-off
 runtime/config/hidden-apps.txt
 runtime/config/setup-running
+
+# Local Snyk exports may contain machine-specific paths and source fragments.
+/snyk-reports/

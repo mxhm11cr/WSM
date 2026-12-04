@@ -3,6 +3,7 @@
 #include "wsm/guest_app_path.hpp"
 #include "wsm/ssh_private_key.hpp"
 #include "wsm/ssh_tools.hpp"
+#include "wsm/protected_secret.hpp"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -35,8 +36,10 @@ int run_guest_script(const std::string& root, const std::string& script) {
     if (nul == INVALID_HANDLE_VALUE) { CloseHandle(read_pipe); CloseHandle(write_pipe); return -1; }
     std::string key = ssh_private_key_path(root);
     if (key.empty()) { CloseHandle(read_pipe); CloseHandle(write_pipe); CloseHandle(nul); return -1; }
+    const std::string host_keys = ssh_host_key_options(root);
+    if (host_keys.empty()) { CloseHandle(read_pipe); CloseHandle(write_pipe); CloseHandle(nul); return -1; }
     std::string cmd = ssh_tool_command("ssh") + " -T -i \"" + key +
-        "\" -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
+        "\" -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys +
         " -o LogLevel=ERROR -o ConnectTimeout=8 wsm@127.0.0.1 /bin/sh -s";
     STARTUPINFOA si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE; si.hStdInput = read_pipe; si.hStdOutput = nul; si.hStdError = nul;
@@ -65,9 +68,22 @@ bool read_runtime_password(const std::string& root, std::string& password, std::
     }
     std::ifstream in(path_for(root, "password"), std::ios::binary);
     if (!in) { error = "The runtime password is not available on this PC."; return false; }
-    password.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    const std::string stored(std::istreambuf_iterator<char>(in), {});
+    bool legacy = false;
+    if (!unprotect_secret(stored, password, legacy)) {
+        error = "The saved runtime password could not be decrypted for this Windows account."; return false;
+    }
     while (!password.empty() && (password.back() == '\r' || password.back() == '\n')) password.pop_back();
     if (password.empty() || password.size() > 128) { error = "The saved runtime password is invalid."; return false; }
+    if (legacy) {
+        std::string encrypted;
+        if (protect_secret(password, encrypted)) {
+            std::ofstream migrated(path_for(root, "password"), std::ios::binary | std::ios::trunc);
+            migrated.write(encrypted.data(), static_cast<std::streamsize>(encrypted.size()));
+            migrated.close();
+            restrict_to_current_account(path_for(root, "password"));
+        }
+    }
     return true;
 }
 
@@ -86,10 +102,14 @@ bool change_runtime_password_with_runner(const std::string& root, const std::str
     // Exclusive creation prevents two manager windows from changing the account concurrently.
     HANDLE file = CreateFileA(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) { error = "Could not create the pending password file. Check for an unfinished change."; return false; }
+    std::string encrypted;
+    const bool protected_ok = protect_secret(password, encrypted);
     DWORD written = 0;
-    const bool saved = WriteFile(file, password.data(), static_cast<DWORD>(password.size()), &written, nullptr) &&
-                       written == password.size() && FlushFileBuffers(file);
+    const bool saved = protected_ok &&
+                       WriteFile(file, encrypted.data(), static_cast<DWORD>(encrypted.size()), &written, nullptr) &&
+                       written == encrypted.size() && FlushFileBuffers(file);
     CloseHandle(file);
+    if (saved && !restrict_to_current_account(pending)) { DeleteFileA(pending.c_str()); error = "Could not protect the pending password file."; return false; }
     if (!saved) { DeleteFileA(pending.c_str()); error = "Could not save the pending password."; return false; }
     const std::string script =
         "set -u\nold=$(printf %s '" + guest_command_base64(old) + "' | /usr/bin/base64 -D)\n"

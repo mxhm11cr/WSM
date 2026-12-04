@@ -12,6 +12,8 @@
 
 #include "wsm/paths.hpp"
 #include "wsm/runtime_password.hpp"
+#include "wsm/local_api_security.hpp"
+#include <string_view>
 
 #include <atomic>
 #include <filesystem>
@@ -27,6 +29,55 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 namespace {
+
+bool is_manager_document(const std::wstring& uri) {
+    const std::wstring path = uri.substr(0, uri.find(L'#'));
+    return path == L"http://127.0.0.1:17421/" ||
+           path == L"http://127.0.0.1:17421/index.html" ||
+           path == L"http://127.0.0.1:17421/setup" ||
+           path == L"http://127.0.0.1:17421/setup.html";
+}
+
+HRESULT configure_api_auth(ICoreWebView2* view) {
+    EventRegistrationToken navigation_subscription{};
+    HRESULT hr = view->add_NavigationStarting(
+        Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                const bool allowed = SUCCEEDED(args->get_Uri(&uri)) && uri && is_manager_document(uri);
+                CoTaskMemFree(uri);
+                return allowed ? S_OK : args->put_Cancel(TRUE);
+            }).Get(), &navigation_subscription);
+    if (FAILED(hr)) return hr;
+
+    hr = view->AddWebResourceRequestedFilter(L"http://127.0.0.1:17421/api/*",
+                                            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    if (FAILED(hr)) return hr;
+    EventRegistrationToken resource_subscription{};
+    return view->add_WebResourceRequested(
+        Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+            [](ICoreWebView2* sender, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                LPWSTR source = nullptr;
+                const bool trusted = SUCCEEDED(sender->get_Source(&source)) && source && is_manager_document(source);
+                CoTaskMemFree(source);
+                if (!trusted) return S_OK;
+
+                ComPtr<ICoreWebView2WebResourceRequest> request;
+                if (FAILED(args->get_Request(&request)) || !request) return S_OK;
+                LPWSTR uri = nullptr;
+                const bool local_api = SUCCEEDED(request->get_Uri(&uri)) && uri &&
+                                       std::wstring_view(uri).starts_with(L"http://127.0.0.1:17421/api/");
+                CoTaskMemFree(uri);
+                if (!local_api) return S_OK;
+
+                const std::string token = wsm::runtime::read_local_api_token();
+                if (token.empty()) return S_OK;
+                ComPtr<ICoreWebView2HttpRequestHeaders> headers;
+                if (FAILED(request->get_Headers(&headers)) || !headers) return S_OK;
+                const std::wstring value(token.begin(), token.end());
+                return headers->SetHeader(L"X-WSM-Token", value.c_str());
+            }).Get(), &resource_subscription);
+}
 
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
@@ -193,6 +244,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                             if (FAILED(res) || !ctrl) return res;
                             g_controller = ctrl;
                             g_controller->get_CoreWebView2(&g_webview);
+                            if (!g_webview || FAILED(configure_api_auth(g_webview.Get()))) {
+                                MessageBoxW(hwnd, L"WSM Manager could not configure its local API connection.",
+                                            L"WSM", MB_OK | MB_ICONERROR);
+                                return E_FAIL;
+                            }
 
                             ComPtr<ICoreWebView2Settings> settings;
                             if (SUCCEEDED(g_webview->get_Settings(&settings))) {
@@ -222,8 +278,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                         CoTaskMemFree(raw_source);
                                         const std::wstring allowed = L"http://127.0.0.1:17421/";
                                         const bool trusted = source == allowed || source.rfind(allowed + L"#", 0) == 0;
+                                        if (!trusted) return S_OK;
                                         LPWSTR raw_message = nullptr;
-                                        if (trusted && SUCCEEDED(args->TryGetWebMessageAsString(&raw_message)) && raw_message) {
+                                        if (SUCCEEDED(args->TryGetWebMessageAsString(&raw_message)) && raw_message) {
                                             std::wstring message(raw_message); CoTaskMemFree(raw_message);
                                             if (message == L"runtime-password:capabilities") {
                                                 send_password_result(L"capabilities", true, "");

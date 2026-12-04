@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,14 @@
 namespace wsm::runtime {
 
 namespace {
+
+bool safe_app_id(const std::string& id) {
+    if (id.empty() || id.size() > 255 || id.front() == '.' || id.back() == '.' || id.find("..") != std::string::npos)
+        return false;
+    for (unsigned char c : id)
+        if (!std::isalnum(c) && c != '.' && c != '-' && c != '_') return false;
+    return true;
+}
 
 uint32_t bswap32(uint32_t v) noexcept {
     return ((v & 0x000000FFu) << 24) |
@@ -188,6 +197,10 @@ bool inspect_macos_app(const std::string& path, AppBundleInfo& out, std::string&
         }
     }
 
+    if (!safe_app_id(out.id)) {
+        err = "The app has an invalid bundle identifier.";
+        return false;
+    }
     out.requires_arm64_translation = (out.arch == BinaryArch::Arm64);
     return true;
 }
@@ -225,7 +238,7 @@ bool AppRegistry::load() {
         const auto start = line.find_first_not_of(" \t\r\n");
         if (start != std::string::npos && line[start] == '{') { cur = AppBundleInfo{}; in_obj = true; }
         else if (start != std::string::npos && line[start] == '}' && in_obj) {
-            if (!cur.id.empty()) apps_.push_back(cur);
+            if (safe_app_id(cur.id)) apps_.push_back(cur);
             in_obj = false;
         } else if (in_obj) {
             if (line.find("\"id\"") != std::string::npos) cur.id = extract_val(line);
@@ -452,6 +465,7 @@ std::string AppRegistry::to_json() const {
 namespace wsm::runtime {
 
 void AppRegistry::upsert(const AppBundleInfo& info) {
+    if (!safe_app_id(info.id)) return;
     for (auto& a : apps_) {
         if (a.id == info.id) { a = info; return; }
     }

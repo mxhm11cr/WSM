@@ -1,0 +1,89 @@
+name: Snyk security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snyk-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Snyk scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Snyk CLI
+        uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+
+      - name: Require SNYK_TOKEN
+        shell: bash
+        run: |
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            echo "SNYK_TOKEN repository secret is required." >&2
+            exit 1
+          fi
+
+      - name: Snyk Code (SAST)
+        id: code
+        continue-on-error: true
+        shell: bash
+        run: snyk code test --severity-threshold=low --json-file-output=snyk-code.json
+
+      - name: Snyk unmanaged C/C++ dependencies
+        id: unmanaged
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: snyk test --unmanaged --severity-threshold=low --json-file-output=snyk-unmanaged.json
+
+      - name: Snyk supported dependency manifests
+        id: dependencies
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          manifests=$(find . -type f \( \
+            -name package.json -o -name package-lock.json -o -name yarn.lock -o -name pnpm-lock.yaml -o \
+            -name requirements.txt -o -name Pipfile -o -name poetry.lock -o -name pom.xml -o \
+            -name build.gradle -o -name build.gradle.kts -o -name gradle.lockfile -o \
+            -name go.mod -o -name Cargo.toml -o -name Gemfile -o -name composer.json -o \
+            -name '*.csproj' -o -name packages.config \
+          \) -print -quit)
+          if [ -z "$manifests" ]; then
+            echo "No Snyk-supported dependency manifest is present."
+            exit 0
+          fi
+          snyk test --all-projects --severity-threshold=low --json-file-output=snyk-open-source.json
+
+      - name: Enforce scan results
+        if: always()
+        shell: bash
+        env:
+          CODE_OUTCOME: ${{ steps.code.outcome }}
+          UNMANAGED_OUTCOME: ${{ steps.unmanaged.outcome }}
+          DEPENDENCIES_OUTCOME: ${{ steps.dependencies.outcome }}
+        run: |
+          failed=0
+          for result in "$CODE_OUTCOME" "$UNMANAGED_OUTCOME" "$DEPENDENCIES_OUTCOME"; do
+            if [ "$result" != "success" ]; then failed=1; fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "One or more Snyk scans failed or found a vulnerability at low severity or above." >&2
+            exit 1
+          fi

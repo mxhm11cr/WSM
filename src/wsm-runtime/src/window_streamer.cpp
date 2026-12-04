@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <climits>
+#include <limits>
 #include <tuple>
 #include <cstdlib>
 #include <cctype>
@@ -246,8 +247,10 @@ WindowStreamer::WindowStreamer(compositor::RootlessCompositor& compositor, std::
 WindowStreamer::~WindowStreamer() { stop(); }
 
 std::string WindowStreamer::ssh_base() const {
+    const std::string host_keys = ssh_host_key_options(root_);
+    if (host_keys.empty()) return {};
     return ssh_tool_command("ssh") + " -i " + quote_arg(ssh_private_key_path(root_)) +
-           " -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR"
+           " -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys + " -o LogLevel=ERROR"
            " -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 wsm@127.0.0.1 ";
 }
 
@@ -256,7 +259,8 @@ int WindowStreamer::guest_exec(const std::string& command, std::string* out, uin
     last_activity_ms_.store(now_ms());
     struct Touch { std::atomic<int64_t>& t; ~Touch() { t.store(now_ms()); } } touch{last_activity_ms_};
     Proc p;
-    if (!spawn(ssh_base() + quote_arg(command), p)) return -1;
+    const std::string base = ssh_base();
+    if (base.empty() || !spawn(base + quote_arg(command), p)) return -1;
     size_t fed = 0;
     auto feed = [&](std::string& b) {
         if (!on_line) return;
@@ -297,9 +301,11 @@ int WindowStreamer::guest_exec(const std::string& command, std::string* out, uin
 }
 
 int WindowStreamer::scp(const std::string& from, const std::string& to, uint32_t timeout_ms) const {
+    const std::string host_keys = ssh_host_key_options(root_);
+    if (host_keys.empty()) return -1;
     std::string cmd = ssh_tool_command("scp") + " -q -i " +
                       quote_arg(ssh_private_key_path(root_)) +
-                      " -P 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
+                      " -P 2222 -o IdentitiesOnly=yes -o BatchMode=yes" + host_keys +
                       " -o LogLevel=ERROR -o ConnectTimeout=10 " + quote_arg(from) + " " + quote_arg(to);
     Proc p;
     if (!spawn(cmd, p)) return -1;
@@ -340,7 +346,8 @@ int WindowStreamer::quick(const std::string& command, std::string* out, uint32_t
             if (sh_proc_) { CloseHandle(static_cast<HANDLE>(sh_in_)); CloseHandle(static_cast<HANDLE>(sh_out_)); CloseHandle(static_cast<HANDLE>(sh_proc_)); }
             sh_proc_ = sh_in_ = sh_out_ = nullptr;
             Proc p;
-            if (!spawn(ssh_base() + quote_arg("exec /bin/zsh -s"), p)) return -1;
+            const std::string base = ssh_base();
+            if (base.empty() || !spawn(base + quote_arg("exec /bin/zsh -s"), p)) return -1;
             sh_proc_ = p.process; sh_in_ = p.in_w; sh_out_ = p.out_r;
         }
         std::string line = command + " 2>&1; echo \"__WSM_RC__ $?\"\n";
@@ -565,7 +572,8 @@ void WindowStreamer::watch_loop() {
         Proc p;
         // SSH can answer during boot, before a GUI session exists. AppKit calls
         // can block indefinitely there; wait for this runtime user's console.
-        if (!spawn(ssh_base() + quote_arg("test \"$(stat -f %Su /dev/console)\" = wsm && exec osascript -l JavaScript -"), p)) { Sleep(2000); continue; }
+        const std::string base = ssh_base();
+        if (base.empty() || !spawn(base + quote_arg("test \"$(stat -f %Su /dev/console)\" = wsm && exec osascript -l JavaScript -"), p)) { Sleep(2000); continue; }
         watch_proc_ = p.process;
         DWORD wr = 0;
         WriteFile(p.in_w, kWindowScript, static_cast<DWORD>(std::strlen(kWindowScript)), &wr, nullptr);
@@ -1134,8 +1142,12 @@ void WindowStreamer::capture_loop() {
             std::string magic; int maxv = 0;
             f >> magic >> fw >> fh >> maxv;
             f.get();
-            if (magic != "P6" || fw <= 0 || fh <= 0) { Sleep(100); continue; }
-            shot.resize(static_cast<size_t>(fw) * fh * 3);
+            constexpr int max_dimension = 8192;
+            if (magic != "P6" || fw <= 0 || fh <= 0 || fw > max_dimension || fh > max_dimension || maxv != 255) { Sleep(100); continue; }
+            const size_t width = static_cast<size_t>(fw), height = static_cast<size_t>(fh);
+            constexpr size_t max_size = std::numeric_limits<size_t>::max();
+            if (height > max_size / width || width * height > max_size / 3) { Sleep(100); continue; }
+            shot.resize(width * height * 3);
             f.read(reinterpret_cast<char*>(shot.data()), static_cast<std::streamsize>(shot.size()));
             if (!f) { Sleep(50); continue; }
             src = shot.data();

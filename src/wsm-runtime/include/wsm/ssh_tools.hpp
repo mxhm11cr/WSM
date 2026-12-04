@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "wsm/ssh_private_key.hpp"
+
 namespace wsm::runtime {
 inline std::filesystem::path find_ssh_tool(const std::string& name, const std::vector<std::filesystem::path>& directories) {
     if (name != "ssh" && name != "scp" && name != "ssh-keygen") return {};
@@ -46,5 +48,16 @@ inline bool ssh_tools_available() {
 }
 inline const char* ssh_tools_missing_message() {
     return "OpenSSH tools (ssh, scp and ssh-keygen) were not found. WSM checks Windows System32/OpenSSH, Program Files/OpenSSH and PATH. Install Windows' OpenSSH Client or add a complete OpenSSH installation to PATH, then try again. Your macOS disk is kept.";
+}
+
+// Keep a per-install trust database. accept-new preserves first-boot compatibility while refusing
+// a changed guest host key on later connections (unlike the former verification-disabled mode).
+inline std::string ssh_host_key_options(const std::string& root) {
+    const auto directory = std::filesystem::path(root) / "runtime" / "config" / "guest";
+    const auto known_hosts = directory / "known_hosts";
+    std::error_code ec;
+    std::filesystem::create_directories(directory, ec);
+    if (ec || !restrict_to_current_account(directory, true)) return {};
+    return " -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=\"" + known_hosts.string() + "\"";
 }
 }

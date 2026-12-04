@@ -21,6 +21,8 @@
 #include "wsm/usb_passthrough.hpp"
 #include "wsm/runtime_storage.hpp"
 #include "wsm/runtime_idle.hpp"
+#include "wsm/local_api_security.hpp"
+#include "wsm/ssh_private_key.hpp"
 #include <shobjidl.h>
 
 #include <winsock2.h>
@@ -32,6 +34,7 @@
 #include <shlobj.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cctype>
@@ -69,7 +72,9 @@ std::string read_full_http_request(SOCKET client) {
     size_t header_end = std::string::npos;
     size_t content_length = 0;
 
-    while (req.size() < 262144) {
+    constexpr size_t max_request = 262144;
+    constexpr size_t max_body = 131072;
+    while (req.size() < max_request) {
         int n = recv(client, buf, sizeof(buf), 0);
         if (n <= 0) break;
         req.append(buf, static_cast<size_t>(n));
@@ -84,7 +89,10 @@ std::string read_full_http_request(SOCKET client) {
                 if (cl_pos != std::string::npos) {
                     size_t val_start = cl_pos + 15;
                     while (val_start < lower.size() && (lower[val_start] == ' ' || lower[val_start] == '\t')) ++val_start;
-                    content_length = static_cast<size_t>(std::strtoull(lower.c_str() + val_start, nullptr, 10));
+                    char* end = nullptr;
+                    const unsigned long long parsed = std::strtoull(lower.c_str() + val_start, &end, 10);
+                    if (end == lower.c_str() + val_start || parsed > max_body) return {};
+                    content_length = static_cast<size_t>(parsed);
                 }
             }
         }
@@ -131,6 +139,41 @@ std::string extract_http_body(const std::string& req) {
     return req.substr(pos + 4);
 }
 
+std::string http_header(const std::string& req, const std::string& wanted) {
+    const size_t end = req.find("\r\n\r\n");
+    if (end == std::string::npos) return {};
+    const size_t first_line = req.find("\r\n");
+    if (first_line == std::string::npos) return {};
+    size_t pos = first_line + 2;
+    while (pos < end) {
+        const size_t next = req.find("\r\n", pos);
+        const size_t colon = req.find(':', pos);
+        if (next == std::string::npos) break;
+        if (colon != std::string::npos && colon < next) {
+            std::string name = req.substr(pos, colon - pos);
+            for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (name == wanted) {
+                size_t value = colon + 1;
+                while (value < next && (req[value] == ' ' || req[value] == '\t')) ++value;
+                return req.substr(value, next - value);
+            }
+        }
+        pos = next + 2;
+    }
+    return {};
+}
+
+bool constant_time_equal(const std::string& a, const std::string& b) {
+    size_t difference = a.size() ^ b.size();
+    const size_t count = std::max(a.size(), b.size());
+    for (size_t i = 0; i < count; ++i) {
+        const unsigned char x = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
+        const unsigned char y = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
+        difference |= x ^ y;
+    }
+    return difference == 0;
+}
+
 std::string pick_storage_folder() {
     std::string result;
     std::thread dialog([&] {
@@ -171,9 +214,13 @@ std::string http_response(int code, const std::string& status, const std::string
     std::ostringstream oss;
     oss << "HTTP/1.1 " << code << " " << status << "\r\n"
         << "Content-Type: " << content_type << "\r\n"
-        << "Access-Control-Allow-Origin: *\r\n"
+        << "Access-Control-Allow-Origin: http://127.0.0.1:17421\r\n"
         << "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
-        << "Access-Control-Allow-Headers: Content-Type\r\n"
+        << "Access-Control-Allow-Headers: Content-Type, X-WSM-Token\r\n"
+        << "Cache-Control: no-store\r\n"
+        << "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'\r\n"
+        << "X-Content-Type-Options: nosniff\r\n"
+        << "Referrer-Policy: no-referrer\r\n"
         << "Content-Length: " << body.size() << "\r\n"
         << "Connection: close\r\n\r\n"
         << body;
@@ -540,6 +587,35 @@ int main() {
     }
 
     const std::string wsm_root = wsm::core::resolve_wsm_root();
+    const std::filesystem::path api_token_file = wsm::runtime::local_api_token_path(wsm_root);
+    std::error_code api_token_error;
+    std::filesystem::create_directories(api_token_file.parent_path(), api_token_error);
+    if (api_token_error || !wsm::runtime::restrict_to_current_account(api_token_file.parent_path(), true)) {
+        std::cerr << "[wsmd] Cannot protect the local API configuration directory.\n";
+        return 1;
+    }
+    const bool token_exists = std::filesystem::exists(api_token_file, api_token_error);
+    if (api_token_error || (token_exists && !wsm::runtime::restrict_to_current_account(api_token_file))) {
+        std::cerr << "[wsmd] Cannot protect the saved local API token.\n";
+        return 1;
+    }
+    std::string api_token = wsm::runtime::read_local_api_token(wsm_root);
+    if (api_token.empty()) {
+        static const char* hex = "0123456789abcdef";
+        std::random_device random;
+        for (int i = 0; i < 64; ++i) api_token.push_back(hex[random() & 15]);
+        std::ofstream out(api_token_file, std::ios::binary | std::ios::trunc);
+        out << api_token << "\n";
+        out.close();
+        if (!out) {
+            std::cerr << "[wsmd] Cannot save the local API token.\n";
+            return 1;
+        }
+    }
+    if (!wsm::runtime::restrict_to_current_account(api_token_file)) {
+        std::cerr << "[wsmd] Refusing to expose the local API without a protected token file.\n";
+        return 1;
+    }
     // Keep existing installations on their legacy registry; isolate new installations so
     // another copy's wsm-default cannot block creation or be accidentally controlled.
     if (!GetEnvironmentVariableA("REIMS_CTL_CONFIG_DIR", nullptr, 0) &&
@@ -622,22 +698,26 @@ int main() {
     {
         std::ifstream in(share_token_file);
         std::getline(in, share_token);
-        bool good = share_token.size() == 32;
+        bool good = share_token.size() == 64;
         for (char c : share_token) good = good && std::isxdigit(static_cast<unsigned char>(c));
         if (!good) {
             std::random_device rd;
             static const char* hex = "0123456789abcdef";
             share_token.clear();
-            for (int i = 0; i < 32; ++i) share_token.push_back(hex[rd() % 16]);
+            for (int i = 0; i < 64; ++i) share_token.push_back(hex[rd() & 15]);
             std::filesystem::create_directories(wsm_root + "\\runtime\\config");
             std::ofstream(share_token_file, std::ios::trunc) << share_token << "\n";
+        }
+        if (!wsm::runtime::restrict_to_current_account(share_token_file)) {
+            std::cerr << "[wsmd] Windows drive sharing disabled: token file permissions are unsafe.\n";
+            share_token.clear();
         }
     }
     wsm::runtime::WebDavServer share(17422, share_token);
     const std::string share_off_file = wsm_root + "\\runtime\\config\\share-off";
     {
         std::string serr;
-        bool on = !std::filesystem::exists(share_off_file);
+        bool on = !share_token.empty() && !std::filesystem::exists(share_off_file);
         share.set_enabled(on);
         if (share.start(serr)) streamer.set_share(share.guest_url(), on);
         else std::fprintf(stderr, "[wsmd] Windows drives not shared: %s\n", serr.c_str());
@@ -980,7 +1060,16 @@ int main() {
         std::string resp;
         std::lock_guard<std::mutex> lock(api_mutex);
 
-        if (method == "OPTIONS") {
+        const std::string host = http_header(req, "host");
+        const std::string origin = http_header(req, "origin");
+        const bool trusted_host = host == "127.0.0.1:17421" || host == "localhost:17421";
+        const bool trusted_origin = origin.empty() || origin == "http://127.0.0.1:17421";
+        const bool authenticated = constant_time_equal(http_header(req, "x-wsm-token"), api_token);
+        if (!trusted_host || !trusted_origin) {
+            resp = http_response(403, "Forbidden", "{\"ok\":false,\"error\":\"Untrusted local API origin.\"}");
+        } else if (path.rfind("/api/", 0) == 0 && !authenticated) {
+            resp = http_response(401, "Unauthorized", "{\"ok\":false,\"error\":\"Local API authentication required.\"}");
+        } else if (method == "OPTIONS") {
             resp = http_response(204, "No Content", "");
         } else if (method == "GET" && (path == "/" || path == "/index.html")) {
             std::string html = read_file_text(ui_dir + "\\index.html");

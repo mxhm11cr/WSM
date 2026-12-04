@@ -8,7 +8,10 @@ const steps = ["welcome", "runtime", "review", "install"];
 const S = { step: "welcome", runtime: "full", accepted: false, env: null, timer: null, shown: 0 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-async function api(path, opts) { const r = await fetch(API + path, opts); try { return await r.json(); } catch { return {}; } }
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, opts);
+  try { return await r.json(); } catch { return {}; }
+}
 const gb = (b) => (b / 1e9).toFixed(1).replace(/\.0$/, "") + " GB";
 const CHECK = `<svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg>`;
 
@@ -97,21 +100,27 @@ const VIEWS = {
     const whpxUnavailable = e.whpx_ready === false;
     pane.innerHTML = `
       <h2>Ready when you are</h2>
-      <p class="lede">${reuse
-        ? "Everything needed is already on this PC, so nothing will be downloaded."
-        : "The runtime is downloaded directly from Apple."}</p>
+      <p class="lede" id="runtime-source"></p>
       <dl class="facts">
-        <div class="fact"><dt>Runtime</dt><dd>${e.macos_name || "macOS Tahoe"}</dd></div>
-        <div class="fact"><dt>Download</dt><dd>${reuse ? "Nothing" : gb(e.download_bytes || 0)}</dd></div>
-        <div class="fact"><dt>Space needed</dt><dd>About ${gb(e.disk_needed_bytes || 40e9)} on ${e.drive || "F:"}</dd></div>
-        <div class="fact"><dt>Free space</dt><dd>${e.free_bytes ? gb(e.free_bytes) : "—"}</dd></div>
+        <div class="fact"><dt>Runtime</dt><dd id="runtime-name"></dd></div>
+        <div class="fact"><dt>Download</dt><dd id="runtime-download"></dd></div>
+        <div class="fact"><dt>Space needed</dt><dd id="runtime-space"></dd></div>
+        <div class="fact"><dt>Free space</dt><dd id="runtime-free"></dd></div>
       </dl>
       <p class="fine" id="storage-path"></p>
       <button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
-      <p class="lede">Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.</p>
+      <p class="lede" id="runtime-duration"></p>
       <p class="fine">By selecting Install you agree to Apple's
         <a href="https://www.apple.com/legal/sla/" target="_blank" rel="noopener">macOS Software License Agreement</a>.
         WSM downloads macOS directly from Apple and never redistributes it.</p>`;
+    document.getElementById("runtime-source").textContent = reuse
+      ? "Everything needed is already on this PC, so nothing will be downloaded."
+      : "The runtime is downloaded directly from Apple.";
+    document.getElementById("runtime-name").textContent = e.macos_name || "macOS Tahoe";
+    document.getElementById("runtime-download").textContent = reuse ? "Nothing" : gb(e.download_bytes || 0);
+    document.getElementById("runtime-space").textContent = `About ${gb(e.disk_needed_bytes || 40e9)} on ${e.drive || "F:"}`;
+    document.getElementById("runtime-free").textContent = e.free_bytes ? gb(e.free_bytes) : "—";
+    document.getElementById("runtime-duration").textContent = `Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.`;
     document.getElementById("storage-path").textContent = `Runtime storage: ${e.storage_path || e.drive || "Default location"}`;
     document.getElementById("choose-storage").onclick = async (event) => {
       event.currentTarget.disabled = true;
