@@ -18,6 +18,8 @@
 #include <thread>
 #include <vector>
 
+#include "wsm/sign_in_probe.hpp"
+
 namespace wsm::runtime {
 
 enum class ProvState {
@@ -76,6 +78,8 @@ private:
         std::string path_;
     };
     bool ssh_ok(uint32_t timeout_ms, bool require_desktop = true) const;
+    // Why ssh_ok() keeps failing, in the terms the wizard can report (see sign_in_probe.hpp).
+    SignInBlocker probe_sign_in(std::string& detail) const;
     bool request_guest_restart() const;
     bool wait_for_first_sign_in();
     bool click_blue_button();       // Apple's first-run "Get Started"/"Continue", if on screen

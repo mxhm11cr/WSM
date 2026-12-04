@@ -9,6 +9,7 @@
 #include "wsm/runtime_storage.hpp"
 #include "wsm/recovery_script.hpp"
 #include "wsm/setup_resume.hpp"
+#include "wsm/sign_in_probe.hpp"
 
 #include <windows.h>
 
@@ -578,6 +579,64 @@ int run_quiet(const std::string& cmdline, DWORD timeout_ms) {
     return static_cast<int>(code);
 }
 
+// Like run_quiet, but keeps what the child printed. ssh explains every failure on its output, and
+// that explanation is the whole difference between "the guest rejected the key" and "nothing is
+// listening yet"; run_quiet throws it away and keeps only the exit code.
+int run_capture(const std::string& cmdline, DWORD timeout_ms, std::string& out) {
+    out.clear();
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE read_pipe = nullptr, write_pipe = nullptr;
+    if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) return -1;
+    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+    HANDLE nul = CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             &sa, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOA si{}; si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    si.hStdInput = nul != INVALID_HANDLE_VALUE ? nul : write_pipe;
+    si.hStdOutput = write_pipe;
+    si.hStdError = write_pipe;
+    PROCESS_INFORMATION pi{};
+    std::string cl = cmdline;
+    const BOOL started = CreateProcessA(nullptr, cl.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                        nullptr, nullptr, &si, &pi);
+    CloseHandle(write_pipe);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (!started) { CloseHandle(read_pipe); return -1; }
+
+    const DWORD started_at = GetTickCount();
+    for (;;) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr)) break;
+        if (available > 0) {
+            char buffer[4096];
+            DWORD read = 0;
+            if (!ReadFile(read_pipe, buffer, sizeof(buffer), &read, nullptr) || read == 0) break;
+            out.append(buffer, read);
+            if (out.size() > 8192) break;
+            continue;
+        }
+        if (WaitForSingleObject(pi.hProcess, 40) == WAIT_OBJECT_0) {
+            while (PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr) && available > 0) {
+                char buffer[4096];
+                DWORD read = 0;
+                if (!ReadFile(read_pipe, buffer, sizeof(buffer), &read, nullptr) || read == 0) break;
+                out.append(buffer, read);
+                if (out.size() > 8192) break;
+            }
+            break;
+        }
+        if (GetTickCount() - started_at > timeout_ms) { TerminateProcess(pi.hProcess, 255); break; }
+    }
+    WaitForSingleObject(pi.hProcess, 2000);
+    DWORD code = 255;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(read_pipe);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(code);
+}
+
 std::string read_all(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -762,6 +821,37 @@ bool Provisioner::ssh_ok(uint32_t timeout_ms, bool require_desktop) const {
     return run_quiet(cmd, timeout_ms) == 0;
 }
 
+// ssh_ok() is yes/no; when it stays "no" for twenty minutes this says which of its conditions is
+// the one failing, so the wizard and provision.log report a cause instead of a timeout.
+SignInBlocker Provisioner::probe_sign_in(std::string& detail) const {
+    detail.clear();
+    const std::string key = ssh_private_key_path(root_);
+    if (key.empty()) return SignInBlocker::NoKey;
+    const std::string base = "\"C:\\Windows\\System32\\OpenSSH\\ssh.exe\" -i \"" + key + "\"" +
+        " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL"
+        " -o LogLevel=ERROR -o ConnectTimeout=8 -p " + std::to_string(ssh_port_) + " wsm@127.0.0.1 ";
+    std::string out;
+    // 1. Something has to answer at all, and accept the key.
+    int rc = run_capture(base + "\"true\"", 25000, out);
+    if (rc == -1) { detail = "ssh.exe could not be started"; return SignInBlocker::NoSshClient; }
+    if (rc != 0) { detail = first_output_line(out); return classify_ssh_output(out); }
+    // 2. WSM drives macOS through sudo, and it can't type a password.
+    rc = run_capture(base + "\"sudo -n true\"", 25000, out);
+    if (rc != 0) { detail = first_output_line(out); return SignInBlocker::NoSudo; }
+    // 3. WSM's own account has to own the console; Setup Assistant only finishes when it does.
+    out.clear();
+    if (run_capture(base + "\"stat -f %Su /dev/console\"", 20000, out) == 0) {
+        const std::string user = first_output_line(out, 64);
+        if (!user.empty() && user != "wsm") { detail = "the console belongs to " + user; return SignInBlocker::NoDesktop; }
+    }
+    // 4. Finder proves the desktop really came up, not just the login window.
+    if (run_capture(base + "\"pgrep -x Finder\"", 20000, out) != 0) {
+        detail = "Finder is not running";
+        return SignInBlocker::NoDesktop;
+    }
+    return SignInBlocker::None;
+}
+
 // Only act on an exactly recognised setup screen, never an arbitrary blue button.
 bool Provisioner::click_blue_button() {
     std::vector<uint8_t> px; int w = 0, h = 0;
@@ -850,12 +940,21 @@ bool Provisioner::step_first_boot_setup() {
 
 bool Provisioner::wait_for_first_sign_in() {
     set(ProvState::FirstBoot, 96, "Starting macOS", "Finishing first sign-in");
+    // A missing key is not something the next twenty minutes can fix; say so now instead of
+    // reporting "couldn't sign in" at the end of the wait.
+    if (ssh_private_key_path(root_).empty()) {
+        fail(sign_in_blocker_message(SignInBlocker::NoKey));
+        return false;
+    }
     // Signed in when WSM's key works (and sudo needs no password). Apple's first-run screen may
     // still want one "Get Started" click; press it when it shows.
     const auto start = std::chrono::steady_clock::now();
     int last_click = 0;
     int last_diag_frame = -30;
     int welcome_since = -1;
+    int last_probe = -120;
+    SignInBlocker last_blocker = SignInBlocker::None;
+    std::string last_detail;
     const bool new_install = !fs::exists(root_ + "\\runtime\\config\\runtime-ready.json");
     const auto restart_marker = vm_dir_ + "\\wsm-welcome-restart";
     bool restart_attempted = fs::exists(restart_marker);
@@ -871,6 +970,20 @@ bool Provisioner::wait_for_first_sign_in() {
         const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
         if (elapsed >= 20 * 60) break;
         if (ssh_ok(8000)) { log("first-boot setup: runtime reachable after " + std::to_string(elapsed) + " s"); return true; }
+        // Every two minutes, name the condition that is actually failing and put it in the log the
+        // diagnostic report carries. Permanent ones (no key, no ssh client) end the wait at once.
+        if (static_cast<int>(elapsed) - last_probe >= 120) {
+            last_probe = static_cast<int>(elapsed);
+            last_detail.clear();
+            last_blocker = probe_sign_in(last_detail);
+            log("first sign-in probe: " + std::string(sign_in_blocker_name(last_blocker)) +
+                (last_detail.empty() ? "" : " (" + last_detail + ")"));
+            if (sign_in_blocker_permanent(last_blocker)) {
+                save_signin_screen();
+                fail(sign_in_blocker_message(last_blocker, last_detail));
+                return false;
+            }
+        }
         {
             std::lock_guard<std::mutex> l(mu_);
             snap_.detail = "Waiting for the macOS desktop; " + std::to_string(elapsed / 60) + " min elapsed.";
@@ -906,7 +1019,9 @@ bool Provisioner::wait_for_first_sign_in() {
         Sleep(5000);
     }
     save_signin_screen();
-    fail("macOS started, but WSM couldn't sign in to it.");
+    fail(last_blocker == SignInBlocker::None
+             ? std::string("macOS started, but WSM couldn't sign in to it.")
+             : sign_in_blocker_message(last_blocker, last_detail));
     return false;
 }
 

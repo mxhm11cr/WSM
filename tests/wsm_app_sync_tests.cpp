@@ -6,6 +6,7 @@
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/recovery_script.hpp"
 #include "wsm/setup_resume.hpp"
+#include "wsm/sign_in_probe.hpp"
 #include "wsm/diagnostic_output.hpp"
 #include "wsm/reims_registry.hpp"
 #include "wsm/ssh_private_key.hpp"
@@ -59,6 +60,23 @@ int main() {
     CHECK(welcome_restart_due(true, false, 120));
     CHECK(!welcome_restart_due(false, false, 1200));
     CHECK(!welcome_restart_due(true, true, 1200));
+    // First-sign-in diagnosis: name the failing condition instead of reporting a 20-minute timeout.
+    CHECK(classify_ssh_output("ssh: connect to host 127.0.0.1 port 2222: Connection refused\r\n") == SignInBlocker::Unreachable);
+    CHECK(classify_ssh_output("ssh: connect to host 127.0.0.1 port 2222: Connection timed out\n") == SignInBlocker::Unreachable);
+    CHECK(classify_ssh_output("wsm@127.0.0.1: Permission denied (publickey).\r\n") == SignInBlocker::AuthFailed);
+    CHECK(classify_ssh_output("Too many authentication failures\r\n") == SignInBlocker::AuthFailed);
+    CHECK(classify_ssh_output("") == SignInBlocker::Unreachable);
+    CHECK(sign_in_blocker_permanent(SignInBlocker::NoKey));
+    CHECK(sign_in_blocker_permanent(SignInBlocker::NoSshClient));
+    CHECK(!sign_in_blocker_permanent(SignInBlocker::Unreachable));
+    CHECK(!sign_in_blocker_permanent(SignInBlocker::NoDesktop));
+    CHECK(std::string(sign_in_blocker_name(SignInBlocker::AuthFailed)) == "auth-failed");
+    CHECK(first_output_line("\r\n   Permission denied (publickey).  \r\nmore") == "Permission denied (publickey).  ");
+    CHECK(first_output_line("   \r\n\t\n").empty());
+    CHECK(first_output_line(std::string(400, 'x')).size() == 163);
+    CHECK(sign_in_blocker_message(SignInBlocker::NoKey).find("SSH key") != std::string::npos);
+    CHECK(sign_in_blocker_message(SignInBlocker::NoDesktop, "the console belongs to root")
+              .find("(the console belongs to root)") != std::string::npos);
     CHECK(setup_memory_mib(8077) == 4096);
     CHECK(qemu_extra_arg("dir=C:/Users/Alice Smith/payload") == "'dir=C:/Users/Alice Smith/payload'");
     CHECK(qemu_extra_arg("O'Neil") == "'O'\\''Neil'");
