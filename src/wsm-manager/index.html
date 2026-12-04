@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WSM</title>
   <link rel="stylesheet" href="/ui/styles.css" />
+  <script src="/ui/i18n.js"></script>
 </head>
 <body>
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -14,7 +15,7 @@
       <div class="brand">
         <img class="brand-mark" src="/ui/wsm.png" alt="" />
         <div>
-          <h1 id="lib-title">Mac apps <span class="count" id="count" hidden></span></h1>
+          <h1 id="lib-title"><span data-i18n="library.title">Mac apps</span> <span class="count" id="count" hidden></span></h1>
           <p class="pill" id="status" role="status" aria-live="polite">
             <span class="orb" aria-hidden="true"></span>
             <span id="status-text">Checking the runtime…</span>
@@ -25,15 +26,16 @@
       <div class="lib-actions">
         <button class="btn primary" id="add-app">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-          Install app
+          <span data-i18n="library.install">Install app</span>
         </button>
-        <button class="icon-btn" id="open-settings" aria-label="Settings" title="Settings">
+        <button class="icon-btn" id="open-settings" aria-label="Settings" title="Settings"
+                data-i18n-aria-label="settings.open" data-i18n-title="settings.open">
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1L4.7 4.7"/></svg>
         </button>
       </div>
     </header>
 
-    <section class="shelf" id="shelf" aria-label="Installed apps"></section>
+    <section class="shelf" id="shelf" aria-label="Installed apps" data-i18n-aria-label="library.installedAria"></section>
 
     <section class="empty" id="empty" hidden>
       <div class="stack" aria-hidden="true">
@@ -41,64 +43,64 @@
         <span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
         <span></span>
       </div>
-      <h2>Bring your first Mac app</h2>
-      <p>Drop a <kbd>.dmg</kbd>, <kbd>.pkg</kbd>, <kbd>.zip</kbd> or <kbd>.app</kbd> here, or double-click one in File Explorer. It lands on your Desktop and in Start, and opens in its own window.</p>
-      <button class="btn primary" id="empty-add">Choose a file</button>
+      <h2 data-i18n="library.emptyTitle">Bring your first Mac app</h2>
+      <p data-i18n-html="library.emptyBody">Drop a <kbd>.dmg</kbd>, <kbd>.pkg</kbd>, <kbd>.zip</kbd> or <kbd>.app</kbd> here, or double-click one in File Explorer. It lands on your Desktop and in Start, and opens in its own window.</p>
+      <button class="btn primary" id="empty-add"><span data-i18n="library.chooseFile">Choose a file</span></button>
     </section>
   </main>
 
   <div class="drop" aria-hidden="true">
     <div class="drop-card">
       <div class="arrow"><svg viewBox="0 0 24 24"><path d="M12 4v13M6 11l6 6 6-6M5 20h14"/></svg></div>
-      <b>Drop to install</b>
-      <span>.dmg, .pkg, .zip or .app</span>
+      <b data-i18n="drop.title">Drop to install</b>
+      <span data-i18n="drop.formats">.dmg, .pkg, .zip or .app</span>
     </div>
   </div>
 
   <div class="scrim" id="scrim" hidden></div>
   <aside class="settings" id="settings" aria-labelledby="settings-title" aria-hidden="true">
     <header class="settings-head">
-      <h2 id="settings-title">Settings</h2>
-      <button class="icon-btn" id="close-settings" aria-label="Close settings">
+      <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
+      <button class="icon-btn" id="close-settings" aria-label="Close settings" data-i18n-aria-label="settings.close">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
       </button>
     </header>
 
     <div class="settings-body">
       <section class="group">
-        <h3>Runtime</h3>
+        <h3 data-i18n="settings.runtime">Runtime</h3>
         <div class="group-card">
           <div class="row">
             <div>
               <div class="row-title" id="rt-version">macOS Tahoe</div>
               <div class="row-sub" id="rt-state">—</div>
             </div>
-            <div><button class="btn" id="rt-toggle">Sleep</button> <button class="btn" id="rt-stop">Shut down</button></div>
+            <div><button class="btn" id="rt-toggle">Sleep</button> <button class="btn" id="rt-stop" data-i18n="settings.shutDown">Shut down</button></div>
           </div>
           <div class="row">
-            <div><div class="row-title">Start with Windows</div><div class="row-sub">Start WSM and its runtime automatically when you sign in.</div></div>
+            <div><div class="row-title" data-i18n="settings.startWithWindows">Start with Windows</div><div class="row-sub" data-i18n="settings.startWithWindowsSub">Start WSM and its runtime automatically when you sign in.</div></div>
             <button class="btn" id="auto-start-toggle" type="button" aria-pressed="false">Off</button>
           </div>
           <div class="row">
             <div>
-              <div class="row-title">Mode</div>
-              <div class="row-sub">Full compatibility runs every macOS framework. Lightweight is coming later.</div>
+              <div class="row-title" data-i18n="settings.mode">Mode</div>
+              <div class="row-sub" data-i18n="settings.modeSub">Full compatibility runs every macOS framework. Lightweight is coming later.</div>
             </div>
-            <div class="segmented" role="radiogroup" aria-label="Runtime">
-              <button role="radio" aria-checked="true" class="seg on">Full</button>
-              <button role="radio" aria-checked="false" class="seg" disabled title="Not available yet">Light</button>
+            <div class="segmented" role="radiogroup" aria-label="Runtime" data-i18n-aria-label="settings.modeAria">
+              <button role="radio" aria-checked="true" class="seg on" data-i18n="settings.modeFull">Full</button>
+              <button role="radio" aria-checked="false" class="seg" disabled title="Not available yet" data-i18n-title="settings.modeLightTitle" data-i18n="settings.modeLight">Light</button>
             </div>
           </div>
           <div class="row" id="storage-row" hidden>
             <div>
-              <div class="row-title">Storage</div>
+              <div class="row-title" data-i18n="settings.storage">Storage</div>
               <div class="row-sub" id="storage-note">—</div>
             </div>
-            <button class="btn" id="free-space" title="Gives unused space inside macOS back to Windows. Runs the next time no Mac app is open.">Free up space</button>
+            <button class="btn" id="free-space" title="Gives unused space inside macOS back to Windows. Runs the next time no Mac app is open." data-i18n-title="settings.freeSpaceTitle" data-i18n="settings.freeSpace">Free up space</button>
           </div>
           <div class="row">
             <div>
-              <div class="row-title">Memory</div>
+              <div class="row-title" data-i18n="settings.memory">Memory</div>
               <div class="row-sub" id="rt-mem">—</div>
               <div class="meter" aria-hidden="true"><i id="rt-meter"></i></div>
             </div>
@@ -107,21 +109,22 @@
       </section>
 
       <section class="group" id="macos-account-settings" hidden>
-        <h3>macOS account</h3>
+        <h3 data-i18n="account.group">macOS account</h3>
         <div class="group-card">
           <div class="password-settings">
-            <div class="row-title">Runtime password</div>
-            <div class="row-sub">Use this password when a Mac app asks for authorization. The runtime must be running to change it.</div>
+            <div class="row-title" data-i18n="account.passwordTitle">Runtime password</div>
+            <div class="row-sub" data-i18n="account.passwordSub">Use this password when a Mac app asks for authorization. The runtime must be running to change it.</div>
             <div class="password-line">
-              <input id="runtime-password" type="password" readonly value="" placeholder="Hidden" autocomplete="off" aria-label="Current runtime password" />
+              <input id="runtime-password" type="password" readonly value="" placeholder="Hidden" autocomplete="off" aria-label="Current runtime password"
+                     data-i18n-placeholder="account.hidden" data-i18n-aria-label="account.currentAria" />
               <button class="btn" id="show-runtime-password" type="button">Show</button>
-              <button class="btn" id="change-runtime-password" type="button">Change</button>
+              <button class="btn" id="change-runtime-password" type="button" data-i18n="account.change">Change</button>
             </div>
             <div id="password-change-form" class="password-form" hidden>
-              <label>New password<input id="new-runtime-password" type="password" autocomplete="new-password" maxlength="128" /></label>
-              <label>Confirm new password<input id="confirm-runtime-password" type="password" autocomplete="new-password" maxlength="128" /></label>
-              <div class="row-sub">Use 8–128 standard printable characters.</div>
-              <button class="btn" id="save-runtime-password" type="button">Save password</button>
+              <label><span data-i18n="account.newPassword">New password</span><input id="new-runtime-password" type="password" autocomplete="new-password" maxlength="128" /></label>
+              <label><span data-i18n="account.confirmPassword">Confirm new password</span><input id="confirm-runtime-password" type="password" autocomplete="new-password" maxlength="128" /></label>
+              <div class="row-sub" data-i18n="account.passwordRule">Use 8–128 standard printable characters.</div>
+              <button class="btn" id="save-runtime-password" type="button" data-i18n="account.savePassword">Save password</button>
             </div>
             <div class="row-sub" id="password-message" role="status" aria-live="polite"></div>
           </div>
@@ -129,44 +132,57 @@
       </section>
 
       <section class="group">
-        <h3>Apple USB devices</h3>
+        <h3 data-i18n="usb.group">Apple USB devices</h3>
         <div class="group-card">
-          <div class="row"><div><div class="row-title">iPhone and iPad (experimental)</div>
-            <div class="row-sub">A compatible WinUSB driver may be required. Connected devices may be unavailable to Windows.</div></div>
-            <button class="btn" id="usb-refresh">Refresh</button></div>
+          <div class="row"><div><div class="row-title" data-i18n="usb.title">iPhone and iPad (experimental)</div>
+            <div class="row-sub" data-i18n="usb.sub">A compatible WinUSB driver may be required. Connected devices may be unavailable to Windows.</div></div>
+            <button class="btn" id="usb-refresh" data-i18n="usb.refresh">Refresh</button></div>
           <div id="usb-devices" aria-live="polite" class="row-sub"></div>
         </div>
       </section>
 
       <section class="group">
-        <h3>Files</h3>
+        <h3 data-i18n="files.group">Files</h3>
         <div class="group-card">
           <div class="row">
             <div>
-              <div class="row-title">Shared folder</div>
-              <div class="row-sub">Files here are available to your Mac apps.</div>
+              <div class="row-title" data-i18n="files.sharedTitle">Shared folder</div>
+              <div class="row-sub" data-i18n="files.sharedSub">Files here are available to your Mac apps.</div>
             </div>
-            <button class="btn" id="open-shared">Open</button>
+            <button class="btn" id="open-shared" data-i18n="files.open">Open</button>
           </div>
         </div>
       </section>
 
       <section class="group">
-        <h3>Troubleshooting</h3>
+        <h3 data-i18n="language.group">Language</h3>
         <div class="group-card">
           <div class="row">
             <div>
-              <div class="row-title">Diagnostic report</div>
-              <div class="row-sub">Collects logs with your user name and file paths removed.</div>
+              <div class="row-title" data-i18n="language.title">Interface language</div>
+              <div class="row-sub" data-i18n="language.sub">Applies to this window. macOS keeps its own language.</div>
             </div>
-            <button class="btn" id="export-report">Save</button>
+            <select class="btn" id="language-select" aria-label="Interface language" data-i18n-aria-label="language.title"></select>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <h3 data-i18n="help.group">Troubleshooting</h3>
+        <div class="group-card">
+          <div class="row">
+            <div>
+              <div class="row-title" data-i18n="help.reportTitle">Diagnostic report</div>
+              <div class="row-sub" data-i18n="help.reportSub">Collects logs with your user name and file paths removed.</div>
+            </div>
+            <button class="btn" id="export-report" data-i18n="help.reportSave">Save</button>
           </div>
           <div class="row">
             <div>
-              <div class="row-title">Repair the runtime</div>
-              <div class="row-sub">Reinstalls the macOS runtime. Files in the shared folder are kept.</div>
+              <div class="row-title" data-i18n="help.repairTitle">Repair the runtime</div>
+              <div class="row-sub" data-i18n="help.repairSub">Reinstalls the macOS runtime. Files in the shared folder are kept.</div>
             </div>
-            <a class="btn" href="/setup">Repair</a>
+            <a class="btn" href="/setup" data-i18n="help.repair">Repair</a>
           </div>
         </div>
       </section>
@@ -186,8 +202,8 @@
   </template>
 
   <div class="menu" id="menu" role="menu" hidden>
-    <button role="menuitem" data-act="open"><svg viewBox="0 0 16 16"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9"/></svg>Open</button>
-    <button role="menuitem" data-act="remove" class="danger"><svg viewBox="0 0 16 16"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg>Uninstall</button>
+    <button role="menuitem" data-act="open"><svg viewBox="0 0 16 16"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9"/></svg><span data-i18n="menu.open">Open</span></button>
+    <button role="menuitem" data-act="remove" class="danger"><svg viewBox="0 0 16 16"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg><span data-i18n="menu.uninstall">Uninstall</span></button>
   </div>
 
   <script src="/ui/app.js"></script>

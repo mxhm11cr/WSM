@@ -18,32 +18,44 @@ async function api(path, opts = {}) {
 }
 
 // ---------- status pill ----------
+// `key`/`text` are the translation key and its English default; a language that has no catalog
+// (or no entry) shows the English text. See i18n.js.
 const RUNTIME_COPY = {
-  ready:             { tone: "ready", text: "Ready" },
-  waiting_for_guest: { tone: "busy",  text: "Waking up…" },
-  setup_attention:  { tone: "bad",   text: "macOS setup needs attention · save a diagnostic report in Settings" },
-  booting:           { tone: "busy",  text: "Waking up…" },
-  starting:          { tone: "busy",  text: "Waking up…" },
-  stopping:          { tone: "busy",  text: "Going to sleep…" },
-  paused:            { tone: "idle",  text: "Resting · apps open in a few seconds" },
-  stopped:           { tone: "idle",  text: "Asleep · opening an app wakes it" },
-  crashed:           { tone: "bad",   text: "The runtime stopped unexpectedly.", action: ["Restart", restartRuntime] },
-  not_installed:     { tone: "bad",   text: "The macOS runtime isn't installed yet.", action: ["Set up now", () => (location.href = "/setup")] },
+  ready:             { tone: "ready", key: "status.ready",            text: "Ready" },
+  waiting_for_guest: { tone: "busy",  key: "status.waking",           text: "Waking up…" },
+  setup_attention:   { tone: "bad",   key: "status.attention",        text: "macOS setup needs attention · save a diagnostic report in Settings" },
+  booting:           { tone: "busy",  key: "status.waking",           text: "Waking up…" },
+  starting:          { tone: "busy",  key: "status.waking",           text: "Waking up…" },
+  stopping:          { tone: "busy",  key: "status.sleeping",         text: "Going to sleep…" },
+  paused:            { tone: "idle",  key: "status.resting",          text: "Resting · apps open in a few seconds" },
+  stopped:           { tone: "idle",  key: "status.asleep",           text: "Asleep · opening an app wakes it" },
+  crashed:           { tone: "bad",   key: "status.crashed",          text: "The runtime stopped unexpectedly.",
+                       actionKey: "status.crashedAction",      action: ["Restart", restartRuntime] },
+  not_installed:     { tone: "bad",   key: "status.notInstalled",     text: "The macOS runtime isn't installed yet.",
+                       actionKey: "status.notInstalledAction", action: ["Set up now", () => (location.href = "/setup")] },
 };
 
 function renderStatus() {
-  let s = RUNTIME_COPY[state.runtime] || { tone: "idle", text: "Checking the runtime…" };
-  if (state.setup && state.setup.running) s = { tone: "busy", text: state.setup.state === "downloading" ? "Downloading macOS…" : `Installing the runtime · ${Math.round(state.setup.percent || 0)}%` };
-  if (state.runtime === "ready" && state.running.size) s = { tone: "ready", text: `Ready · ${state.running.size} open` };
+  const tr = (key, text, vars) => WSM.i18n.t(key, text, vars);
+  let s = RUNTIME_COPY[state.runtime] || { tone: "idle", key: "status.checking", text: "Checking the runtime…" };
+  s = { ...s, text: tr(s.key, s.text) };
+  if (state.setup && state.setup.running) s = { tone: "busy", text: state.setup.state === "downloading"
+    ? tr("status.downloading", "Downloading macOS…")
+    : tr("status.installing", "Installing the runtime · {percent}%", { percent: Math.round(state.setup.percent || 0) }) };
+  if (state.runtime === "ready" && state.running.size) s = { tone: "ready", text: tr("status.readyOpen", "Ready · {count} open", { count: state.running.size }) };
   const pill = $("status");
   pill.dataset.tone = s.tone;
   if ($("status-text").textContent !== s.text) $("status-text").textContent = s.text;
   const a = $("status-action");
-  if (s.action) { a.hidden = false; a.textContent = s.action[0]; a.onclick = s.action[1]; } else a.hidden = true;
+  if (s.action) {
+    a.hidden = false;
+    a.textContent = s.actionKey ? tr(s.actionKey, s.action[0]) : s.action[0];
+    a.onclick = s.action[1];
+  } else a.hidden = true;
 
   $("rt-state").textContent = s.text;
   const awake = ["ready", "waiting_for_guest", "setup_attention", "booting", "starting"].includes(state.runtime);
-  $("rt-toggle").textContent = awake ? "Sleep" : "Wake";
+  $("rt-toggle").textContent = awake ? tr("runtime.sleep", "Sleep") : tr("runtime.wake", "Wake");
 }
 
 // ---------- icons: each tile glows in its icon's own colour ----------
@@ -381,6 +393,27 @@ function setSettings(open) {
 $("open-settings").onclick = () => setSettings(true);
 $("close-settings").onclick = () => setSettings(false);
 $("scrim").onclick = () => setSettings(false);
+
+// ---------- language ----------
+// Every language is one JSON map in ui/locales/; English needs no file because it is the default
+// text in the markup and in this script (see i18n.js).
+const languageSelect = $("language-select");
+function fillLanguages() {
+  languageSelect.replaceChildren();
+  for (const [code, label] of WSM.i18n.languages) {
+    const option = document.createElement("option");
+    option.value = code;
+    option.textContent = label;
+    languageSelect.append(option);
+  }
+  languageSelect.value = WSM.i18n.lang;
+}
+languageSelect.onchange = async () => {
+  await WSM.i18n.setLanguage(languageSelect.value);
+  fillLanguages();
+};
+document.addEventListener("wsm:language", () => { renderStatus(); renderApps(); });
+WSM.i18n.ready.then(() => { fillLanguages(); renderStatus(); renderApps(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hideMenu(); setSettings(false); } });
 
 async function restartRuntime() {
