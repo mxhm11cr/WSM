@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -133,7 +134,8 @@ int main() {
             fh.stride = 320 * 4;
             fh.pixel_format = 0;
 
-            std::vector<uint8_t> fbuf(sizeof(fh) + fh.stride * fh.height, 0xCC);
+            const auto pixel_bytes = static_cast<std::size_t>(fh.stride) * fh.height;
+            std::vector<uint8_t> fbuf(sizeof(fh) + pixel_bytes, 0xCC);
             std::memcpy(fbuf.data(), &fh, sizeof(fh));
 
             hdr.type = static_cast<uint16_t>(wsm::proto::MsgType::WindowFrame);
