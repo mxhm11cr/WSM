@@ -6,6 +6,7 @@
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/recovery_script.hpp"
 #include "wsm/setup_resume.hpp"
+#include "wsm/first_boot_recovery.hpp"
 #include "wsm/diagnostic_output.hpp"
 #include "wsm/reims_registry.hpp"
 #include "wsm/ssh_private_key.hpp"
@@ -135,6 +136,17 @@ int main() {
     CHECK(first_sign_in_restart_due(true, false, 0, 180));
     CHECK(!first_sign_in_restart_due(false, false, 1200, 1200));
     CHECK(!first_sign_in_restart_due(true, true, 1200, 1200));
+    // A first boot that never answers is restarted once instead of waited out.
+    CHECK(!cold_restart_due(true, 5000, false));       // the guest answers: never restart it
+    CHECK(!cold_restart_due(false, 299, false));       // still inside a healthy boot
+    CHECK(cold_restart_due(false, 300, false));
+    CHECK(cold_restart_due(false, 1200, false));
+    CHECK(!cold_restart_due(false, 5000, true));       // one attempt per runtime, no boot loop
+    // The retry path restarts a running-but-silent runtime before falling back to Recovery.
+    CHECK(!retry_restart_worth_trying(false, false, 60ull << 30));  // runtime not running
+    CHECK(!retry_restart_worth_trying(true, true, 60ull << 30));    // installer still running
+    CHECK(!retry_restart_worth_trying(true, false, 5ull << 30));    // disk too small: nothing installed yet
+    CHECK(retry_restart_worth_trying(true, false, 60ull << 30));
     CHECK(setup_memory_mib(8077) == 4096);
     CHECK(qemu_extra_arg("dir=C:/Users/Alice Smith/payload") == "'dir=C:/Users/Alice Smith/payload'");
     CHECK(qemu_extra_arg("O'Neil") == "'O'\\''Neil'");

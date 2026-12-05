@@ -12,6 +12,7 @@
 #include "wsm/setup_resume.hpp"
 #include "wsm/ssh_tools.hpp"
 #include "wsm/vm_health.hpp"
+#include "wsm/first_boot_recovery.hpp"
 
 #include <windows.h>
 
@@ -1005,6 +1006,11 @@ bool Provisioner::wait_for_first_sign_in() {
             "sudo -n pkill -9 -x UserAccountUpdater 2>/dev/null; true\"";
         return run_quiet(cmd, 15000) == 0;
     };
+    // A guest that never answers is wedged rather than slow (see first_boot_recovery.hpp); one
+    // cold restart recovers it, and one marker keeps a genuinely broken boot from looping.
+    const auto cold_marker = vm_dir_ + "\\wsm-cold-restart";
+    bool cold_restart_attempted = fs::exists(cold_marker);
+    int unreachable_since = -1;
     auto save_signin_screen = [&]() {
         std::vector<uint8_t> snap; int sw = 0, sh = 0;
         if (!screen_dump(snap, sw, sh)) return;
@@ -1038,6 +1044,32 @@ bool Provisioner::wait_for_first_sign_in() {
             Sleep(5000); continue;
         }
         if (ssh_ok(8000)) { log("first-boot setup: runtime reachable after " + std::to_string(elapsed) + " s"); return true; }
+        // The check above is stricter than "the guest is alive": it also wants WSM's own session
+        // (console user, Finder). Ask the cheaper question separately, so a guest that answers but
+        // has not reached its desktop is never mistaken for a wedged one.
+        const bool reachable = ssh_ok(8000, false);
+        if (reachable) {
+            unreachable_since = -1;
+        } else if (unreachable_since < 0) {
+            unreachable_since = static_cast<int>(elapsed);
+        }
+        if (cold_restart_due(reachable,
+                             unreachable_since < 0 ? 0 : static_cast<int>(elapsed) - unreachable_since,
+                             cold_restart_attempted)) {
+            const int silent = static_cast<int>(elapsed) - unreachable_since;
+            std::ofstream marker(cold_marker, std::ios::binary);
+            marker << "one cold restart after the guest stopped answering\n"; marker.close();
+            if (!marker) { fail("WSM couldn't save its setup recovery state. Save a diagnostic report."); return false; }
+            cold_restart_attempted = true;
+            log("macOS has not answered for " + std::to_string(silent) + " s; restarting the runtime once");
+            if (restart_vm()) {
+                unreachable_since = -1;
+                log("cold restart done; waiting for the desktop again");
+            } else {
+                log("cold restart failed; continuing to wait");
+            }
+            continue;
+        }
         {
             std::lock_guard<std::mutex> l(mu_);
             snap_.detail = "Waiting for the macOS desktop; " + std::to_string(elapsed / 60) + " min elapsed.";
@@ -1258,6 +1290,18 @@ void Provisioner::run() {
             if (step_first_boot_setup()) step_finish();
             return;
         }
+    }
+    if (retry_restart_worth_trying(vm_running(), fs::exists(vm_dir_ + "\\wsm-installing"), disk_bytes())) {
+        log("retry: macOS is running but not answering; restarting it once before opening Recovery");
+        if (restart_vm()) {
+            for (int i = 0; i < 24 && !ssh_ok(6000, false); ++i) Sleep(5000);
+        }
+        if (ssh_ok(10000, false)) {
+            log("retry: macOS answered after the restart; continuing first sign-in on the existing disk");
+            if (step_first_boot_setup()) step_finish();
+            return;
+        }
+        log("retry: still not answering after the restart; continuing with Recovery");
     }
     if (fs::exists(vm_dir_ + "\\wsm-installing")) {
         set(ProvState::Installing, 58, "Continuing macOS installation", "Using the installation already on this disk");
