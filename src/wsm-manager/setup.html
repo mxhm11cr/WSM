@@ -19,6 +19,7 @@
       <img class="brand-mark" src="/ui/wsm.png" alt="" />
       <h1>Set up WSM</h1>
       <p>A few minutes now, then Mac apps just open.</p>
+      <select class="i18n-language btn" id="i18n-language" aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option></select>
       <ol class="steps" id="steps">
         <li data-step="welcome"><span class="mark"><span>1</span><svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg></span>Welcome</li>
         <li data-step="runtime"><span class="mark"><span>2</span><svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg></span>Runtime</li>
@@ -31,6 +32,8 @@
     <main class="pane glass-pane" id="pane" aria-live="polite"></main>
   </div>
 
+  <script src="/ui/i18n.js"></script>
   <script src="/ui/setup.js"></script>
 </body>
 </html>
+
