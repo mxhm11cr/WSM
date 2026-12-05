@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <vector>
 
@@ -129,6 +130,30 @@ WhiteCardRect detect_white_card(const uint8_t* rgb, int width, int height) {
     }
     return {cx0, cy0, cx1, cy1, true};
 }
+}
+
+SetupCard detect_setup_card(const uint8_t* rgb, int width, int height) {
+    const WhiteCardRect rect = detect_white_card(rgb, width, height);
+    if (!rect.valid) return {};
+    return {rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0};
+}
+
+bool same_setup_card(const SetupCard& a, const SetupCard& b) {
+    if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+    const int tolerance = std::max(6, a.width / 40);   // 2.5 % of the card
+    return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance &&
+           std::abs(a.width - b.width) <= tolerance && std::abs(a.height - b.height) <= tolerance;
+}
+
+bool setup_card_means_finished(const SetupCard& now, const SetupCard& previous, int screen_width,
+                               int screen_height, int stable_seconds, int quiet_seconds) {
+    if (screen_width <= 0 || screen_height <= 0 || now.width <= 0 || now.height <= 0) return false;
+    if (!same_setup_card(now, previous)) return false;
+    // The reference card is ~800x600, i.e. a fifth to three fifths of a normal frame. Anything
+    // larger is a white window that happens to be on screen, not first-run setup.
+    if (now.width < screen_width / 5 || now.width > screen_width * 3 / 5) return false;
+    if (now.height < screen_height / 5 || now.height > screen_height * 3 / 5) return false;
+    return stable_seconds >= 60 && quiet_seconds >= 300;
 }
 
 SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, int height) {

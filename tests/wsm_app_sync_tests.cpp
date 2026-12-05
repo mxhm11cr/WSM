@@ -43,6 +43,20 @@ int fake_guest(const std::string&, const std::string& script) {
 }
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failed at line " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
 
+// A dark frame with a centered white card of the given size (0 = no card).
+static std::vector<uint8_t> frame_with_card(int width, int height, int card_w, int card_h) {
+    std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 3, 0);
+    if (card_w <= 0 || card_h <= 0) return pixels;
+    const int x0 = (width - card_w) / 2, y0 = (height - card_h) / 2;
+    for (int y = y0; y < y0 + card_h; ++y) {
+        for (int x = x0; x < x0 + card_w; ++x) {
+            const size_t offset = (static_cast<size_t>(y) * width + x) * 3;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+        }
+    }
+    return pixels;
+}
+
 int main() {
     using namespace wsm::runtime;
     const FocusBounds focus_target{100,100,500,400,0};
@@ -135,6 +149,27 @@ int main() {
     CHECK(first_sign_in_restart_due(true, false, 0, 180));
     CHECK(!first_sign_in_restart_due(false, false, 1200, 1200));
     CHECK(!first_sign_in_restart_due(true, true, 1200, 1200));
+    // The first-run card is found by geometry, so a setup screen in a language that has no
+    // reference sample still counts as "macOS finished installing and is waiting".
+    const auto setup_frame = frame_with_card(1920, 1080, 800, 600);
+    const auto card = detect_setup_card(setup_frame.data(), 1920, 1080);
+    CHECK(card.width >= 780 && card.width <= 820);
+    CHECK(card.height >= 560 && card.height <= 640);
+    CHECK(std::abs(card.x - 560) <= 6);
+    CHECK(std::abs(card.y - 240) <= 6);
+    CHECK(same_setup_card(card, card));
+    CHECK(!same_setup_card(card, SetupCard{}));
+    CHECK(!same_setup_card(SetupCard{}, SetupCard{}));
+    CHECK(setup_card_means_finished(card, card, 1920, 1080, 60, 300));
+    CHECK(!setup_card_means_finished(card, card, 1920, 1080, 59, 300));   // not on screen long enough
+    CHECK(!setup_card_means_finished(card, card, 1920, 1080, 60, 299));   // disk still growing
+    CHECK(!setup_card_means_finished(card, SetupCard{}, 1920, 1080, 60, 300));
+    const auto dark_frame = frame_with_card(1920, 1080, 0, 0);
+    CHECK(detect_setup_card(dark_frame.data(), 1920, 1080).width == 0);
+    // A white window filling most of the frame is not first-run setup, however still it looks.
+    const auto wide_frame = frame_with_card(1920, 1080, 1700, 900);
+    const auto wide_card = detect_setup_card(wide_frame.data(), 1920, 1080);
+    CHECK(!setup_card_means_finished(wide_card, wide_card, 1920, 1080, 600, 600));
     CHECK(setup_memory_mib(8077) == 4096);
     CHECK(qemu_extra_arg("dir=C:/Users/Alice Smith/payload") == "'dir=C:/Users/Alice Smith/payload'");
     CHECK(qemu_extra_arg("O'Neil") == "'O'\\''Neil'");
