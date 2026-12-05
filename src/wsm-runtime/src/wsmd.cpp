@@ -1117,8 +1117,8 @@ int main() {
                                  ",\"path\":\"" + json_escape_str(out) + "\"}");
         } else if (method == "GET" && path == "/ui/styles.css") {
             resp = http_response(200, "OK", read_file_text(ui_dir + "\\styles.css"), "text/css; charset=utf-8");
-        } else if (method == "GET" && path == "/ui/app.js") {
-            resp = http_response(200, "OK", read_file_text(ui_dir + "\\app.js"), "application/javascript; charset=utf-8");
+        } else if (method == "GET" && (path == "/ui/app.js" || path == "/ui/i18n.js")) {
+            resp = http_response(200, "OK", read_file_text(ui_dir + (path == "/ui/i18n.js" ? "\\i18n.js" : "\\app.js")), "application/javascript; charset=utf-8");
         } else if (method == "GET" && path == "/api/health") {
             resp = http_response(200, "OK", "{\"status\":\"ok\",\"version\":\"0.1.0\",\"service\":\"wsmd\"}");
         } else if (method == "GET" && path == "/api/share") {
