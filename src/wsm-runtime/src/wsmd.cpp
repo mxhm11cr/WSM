@@ -40,6 +40,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cstring>
 #include <random>
 #include <filesystem>
 #include <fstream>
@@ -171,14 +172,58 @@ BOOL WINAPI console_ctrl_handler(DWORD) {
     return TRUE;
 }
 
+// Value of an HTTP request header (case-insensitive name), or "" when absent.
+std::string http_header(const std::string& req, const std::string& name) {
+    size_t end = req.find("\r\n\r\n");
+    std::string head = req.substr(0, end);
+    std::string lname = name;
+    for (char& c : lname) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    size_t pos = head.find("\r\n");
+    while (pos != std::string::npos) {
+        size_t start = pos + 2, next = head.find("\r\n", start);
+        std::string line = head.substr(start, next == std::string::npos ? std::string::npos : next - start);
+        size_t colon = line.find(':');
+        if (colon != std::string::npos) {
+            std::string key = line.substr(0, colon);
+            for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (key == lname) {
+                size_t v = line.find_first_not_of(" \t", colon + 1);
+                if (v == std::string::npos) return {};
+                size_t ve = line.find_last_not_of(" \t");
+                return line.substr(v, ve - v + 1);
+            }
+        }
+        pos = next;
+    }
+    return {};
+}
+
+// Only WSM's own pages (served from this port) and WSM's own programs may use the API.
+// Web pages on other sites are refused: the browser marks their requests with Origin /
+// Sec-Fetch-Site, and DNS-rebinding pages arrive with a foreign Host header.
+bool request_allowed(const std::string& req) {
+    static const char* hosts[] = {"127.0.0.1", "127.0.0.1:17421", "localhost", "localhost:17421"};
+    static const char* origins[] = {"http://127.0.0.1:17421", "http://localhost:17421"};
+    std::string host = http_header(req, "Host");
+    bool host_ok = false;
+    for (const char* h : hosts) host_ok = host_ok || _stricmp(host.c_str(), h) == 0;
+    if (!host_ok) return false;
+    std::string origin = http_header(req, "Origin");
+    if (!origin.empty()) {
+        bool origin_ok = false;
+        for (const char* o : origins) origin_ok = origin_ok || _stricmp(origin.c_str(), o) == 0;
+        if (!origin_ok) return false;
+    }
+    std::string site = http_header(req, "Sec-Fetch-Site");
+    if (!site.empty() && site != "same-origin" && site != "none") return false;
+    return true;
+}
+
 std::string http_response(int code, const std::string& status, const std::string& body,
                           const std::string& content_type = "application/json") {
     std::ostringstream oss;
     oss << "HTTP/1.1 " << code << " " << status << "\r\n"
         << "Content-Type: " << content_type << "\r\n"
-        << "Access-Control-Allow-Origin: *\r\n"
-        << "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
-        << "Access-Control-Allow-Headers: Content-Type\r\n"
         << "Content-Length: " << body.size() << "\r\n"
         << "Connection: close\r\n\r\n"
         << body;
@@ -1059,7 +1104,9 @@ int main() {
         std::string resp;
         std::lock_guard<std::mutex> lock(api_mutex);
 
-        if (method == "OPTIONS") {
+        if (!request_allowed(req)) {
+            resp = http_response(403, "Forbidden", "{\"ok\":false,\"error\":\"forbidden\"}");
+        } else if (method == "OPTIONS") {
             resp = http_response(204, "No Content", "");
         } else if (method == "GET" && (path == "/" || path == "/index.html")) {
             std::string html = read_file_text(ui_dir + "\\index.html");
