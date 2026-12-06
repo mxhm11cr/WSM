@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs in Tahoe Recovery. A failed package/copy must never be treated as a staged installer.
 set -eu
+# shortcut: always copy; the no-copy staging below was refused by startosinstall on one PC (issue 151), re-enable once the cause is known.
+WSM_STAGE_COPY=1
 target=${1:?target volume}
 package=${2:-/Volumes/Installer/InstallAssistant.pkg}
 [ -d "$target" ] && [ -f "$package" ] || { echo 'Missing target volume or installer package' >&2; exit 1; }
