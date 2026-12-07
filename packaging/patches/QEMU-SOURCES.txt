@@ -22,10 +22,42 @@ The patches retain QEMU's GPL licensing. The baseline sources and patches are
 required to reproduce this QEMU binary; they do not change the macOS disk.
 
 Also linked into this QEMU (reims-vgpu's library, built by cargo xtask dist):
-metal2vulkan-vk-incomplete.patch, applied to steelbrain/metal2vulkan at
-0b0ac58eb0f69ed3b37007fbdf3b135a46f90699 (vkEnumeratePhysicalDevices taking VK_INCOMPLETE
-from the count query: hybrid AMD + NVIDIA laptops, WSM issue #161), used by the build through
-reims-vgpu-use-patched-metal2vulkan.patch (a Cargo [patch] to that local copy).
+Apply these patches to steelbrain/metal2vulkan at
+0b0ac58eb0f69ed3b37007fbdf3b135a46f90699, in order:
+metal2vulkan-vk-incomplete.patch (vkEnumeratePhysicalDevices taking VK_INCOMPLETE
+  from the count query: hybrid AMD + NVIDIA laptops, WSM issue #161).
+metal2vulkan-radeon-address-carry.patch (upstream metal2vulkan PR #22: use an
+  explicit unsigned carry for biased shader buffer addresses on Windows Radeon).
+  https://github.com/steelbrain/metal2vulkan/pull/22
+Use that local copy through reims-vgpu-use-patched-metal2vulkan.patch (a Cargo
+[patch]) and rebuild the Reims library and QEMU so the fix ships in the binary.
+
+Packaging and verifying the Windows Radeon backport
+
+1. Confirm that the Radeon patch is applied to the local metal2vulkan sources
+   and that the Reims Cargo build resolves metal2vulkan to that checkout. Rebuild
+   Reims and QEMU in clean build directories. Stage the resulting QEMU runtime
+   with bin\qemu-system-x86_64.exe, the matching bin\reims-vgpu-compile.exe,
+   and the runtime DLLs and share files.
+2. Pass that runtime directory explicitly to the packager. For example, from
+   the WSM repository root in PowerShell:
+
+     .\packaging\build-release.ps1 -Version 0.2.6-radeon-test -QemuDir 'C:\build\qemu-patched'
+
+   Without -QemuDir, the packager uses runtime\reims-ctl\qemu\current. The
+   built-in WHPX checks do not verify the Radeon patch.
+3. Compare SHA-256 hashes for qemu-system-x86_64.exe and reims-vgpu-compile.exe
+   in the unpacked release archive or installed test package against the same
+   executables from the verified rebuild. If the packager used llvm-strip,
+   run that same llvm-strip --strip-debug on temporary copies of the rebuilt
+   executables before hashing them. The packaged executables are under
+   runtime\reims-ctl\qemu\current\bin. Both hashes should match. The presence
+   of the patch under licenses\qemu-patches only verifies the source bundle.
+4. On an affected Windows Radeon host, use the packaged runtime in an isolated
+   test installation. Cold-boot an existing macOS disk from a temporary overlay
+   with the affected GPU explicitly selected. Open Safari through WSM and
+   check that a local page renders for at least two minutes without Vulkan
+   device loss in QEMU or a Windows graphics timeout.
 
 reims-ctl (cargo install from reims-vgpu 3731afd): reims-ctl-windows-arm64-tcg.patch
 (Windows on arm64 runs the x86-64 guest on TCG; REIMS_ACCEL=tcg asks for TCG anywhere).
