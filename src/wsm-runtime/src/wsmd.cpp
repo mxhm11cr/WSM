@@ -144,7 +144,9 @@ std::string pick_storage_folder() {
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker)))) {
             picker->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
             picker->SetTitle(L"Choose a drive or folder for the macOS runtime");
-            if (SUCCEEDED(picker->Show(FindWindowW(L"WsmNativeManagerWindow", nullptr)))) {
+            HWND owner = FindWindowW(L"WsmNativeManagerWindow", nullptr);
+            if (owner) SetForegroundWindow(owner);
+            if (SUCCEEDED(picker->Show(owner))) {
                 IShellItem* item = nullptr;
                 if (SUCCEEDED(picker->GetResult(&item))) {
                     PWSTR path = nullptr;
@@ -165,6 +167,8 @@ std::string pick_storage_folder() {
 }
 
 std::atomic<bool> g_running{true};
+// The folder window stays open as long as the user likes; this refuses a second one and Install.
+std::atomic<bool> g_picking_storage{false};
 
 BOOL WINAPI console_ctrl_handler(DWORD) {
     g_running.store(false);
@@ -1153,22 +1157,39 @@ int main() {
             std::string error;
             if (provisioner.busy() || runtime.status().pid || std::filesystem::exists(wsm_root + "\\runtime\\config\\setup-running")) {
                 error = "Stop setup before changing its storage location.";
+            } else if (g_picking_storage.exchange(true)) {
+                error = "The folder window is already open. Choose a folder there or close it.";
             } else {
-                const auto selected = pick_storage_folder();
-                if (selected.empty()) {
-                    resp = http_response(200, "OK", "{\"ok\":false,\"cancelled\":true}");
-                } else if (wsm::runtime::select_runtime_storage(wsm_root, std::filesystem::u8path(selected) / "WSM-Runtime", error)) {
-                    resp = http_response(200, "OK", "{\"ok\":true}");
-                }
+                // This loop serves one request at a time: wait for the folder window on another
+                // thread, or Install and every other request hang until it closes.
+                std::thread([client, root = wsm_root] {
+                    std::string reply, failure;
+                    try {
+                        const auto selected = pick_storage_folder();
+                        if (selected.empty()) {
+                            reply = http_response(200, "OK", "{\"ok\":false,\"cancelled\":true}");
+                        } else if (wsm::runtime::select_runtime_storage(root, wsm::runtime::storage_destination(std::filesystem::u8path(selected)), failure)) {
+                            reply = http_response(200, "OK", "{\"ok\":true}");
+                        }
+                    } catch (...) {
+                        failure = "WSM could not use this folder.";
+                    }
+                    if (reply.empty()) reply = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(failure) + "\"}");
+                    g_picking_storage = false;
+                    send(client, reply.c_str(), static_cast<int>(reply.size()), 0);
+                    closesocket(client);
+                }).detach();
+                continue;
             }
-            if (!error.empty()) resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(error) + "\"}");
+            resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(error) + "\"}");
         } else if (method == "GET" && path == "/api/setup/progress") {
             resp = http_response(200, "OK", provisioner.to_json());
         } else if (method == "POST" && path == "/api/setup/begin") {
             std::string body = extract_http_body(req);
             bool accepted = body.find("\"license_accepted\":true") != std::string::npos;
             std::string err;
-            if (provisioner.begin(accepted, err)) resp = http_response(200, "OK", "{\"ok\":true}");
+            if (g_picking_storage) err = "Close the folder window first, then press Install.";
+            if (err.empty() && provisioner.begin(accepted, err)) resp = http_response(200, "OK", "{\"ok\":true}");
             else resp = http_response(400, "Bad Request", "{\"ok\":false,\"error\":\"" + json_escape_str(err) + "\"}");
         } else if (method == "POST" && path == "/api/setup/repair") {
             // Re-runs macOS's first-boot setup for WSM (account, key, auto-login, sudo) on an
