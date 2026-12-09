@@ -208,7 +208,8 @@ function renderApps() {
   if (installing) installTile(state.install);
   else shelf.querySelector(".tile.installing")?.remove();
 
-  // Apps that come with macOS, offered until they're in the library.
+  // Apps that come with macOS, offered until they're in the library, then the Add app tile.
+  const tail = [];
   for (const b of BUILTIN_APPS) {
     let s = shelf.querySelector(`.suggest-tile[data-builtin="${b.id}"]`);
     const show = !state.apps.some((a) => a.id === b.id) && !(installing && state.install.file === b.path.split("/").pop());
@@ -222,7 +223,7 @@ function renderApps() {
       s.title = `Add ${b.name} to your apps`;
       s.onclick = () => addBuiltin(b);
     }
-    shelf.appendChild(s);
+    tail.push(s);
   }
 
   // A dashed "Add app" tile always closes the shelf.
@@ -235,7 +236,15 @@ function renderApps() {
                      <span class="tile-name">Add app</span><span class="tile-note">or drop a file</span>`;
     add.onclick = addApp;
   }
-  shelf.appendChild(add);
+  tail.push(add);
+
+  // Keep these tiles last, but only move one that is out of place: re-inserting a tile that is
+  // already there restarts its tile-in animation, and renderApps runs on every status refresh.
+  let next = null;
+  for (let i = tail.length - 1; i >= 0; i--) {
+    if (tail[i].parentNode !== shelf || tail[i].nextElementSibling !== next) shelf.insertBefore(tail[i], next);
+    next = tail[i];
+  }
 }
 
 function renderSystemApps(shelf) {
