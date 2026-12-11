@@ -48,3 +48,7 @@ endif()
 add_executable(wsm_graphics_fallback_tests wsm_graphics_fallback_tests.cpp)
 target_include_directories(wsm_graphics_fallback_tests PRIVATE ../src/wsm-runtime/include)
 add_test(NAME wsm_graphics_fallback_tests COMMAND wsm_graphics_fallback_tests)
+
+add_executable(wsm_webdav_tests wsm_webdav_tests.cpp)
+target_include_directories(wsm_webdav_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/wsm-runtime/include")
+add_test(NAME wsm_webdav_tests COMMAND wsm_webdav_tests)
