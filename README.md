@@ -58,6 +58,7 @@ For a detailed list of changes, see the [WSM 0.2.7 release notes](docs/RELEASE-0
 ## Features
 
 - **Individual app windows** — macOS applications appear alongside Windows applications, with their own taskbar icons.
+- **Desktop mode** — optional (Settings > Desktop mode): the whole macOS desktop, with its menu bar, Dock and every app, in one resizable window; F11 makes it fullscreen, and **Open macOS desktop** in the library brings it back after you close it.
 - **Native-style sizing and menus** — resize app windows from their edges; app scaling follows Windows display scaling, and the app's real File, Edit and View menus appear on hover.
 - **Fullscreen apps** — use the green window button, F11 or Alt+Enter; press Esc to return to the previous window size.
 - **App library and installation** — manage apps from WSM or open supported `.dmg`, `.pkg`, and `.app` files.

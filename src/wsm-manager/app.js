@@ -479,7 +479,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshStartMenuFolder(); refreshUiScale(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -559,11 +559,27 @@ $("res-apply").onclick = async () => {
 
 // ---------- Mac screen size (#165) ----------
 const DISPLAY_SIZES = [
+  ["1280x720", "1280 × 720"],
+  ["1280x800", "1280 × 800 (16:10)"],
+  ["1440x900", "1440 × 900 (16:10)"],
+  ["1600x900", "1600 × 900"],
+  ["1680x1050", "1680 × 1050 (16:10)"],
   ["1920x1080", "1920 × 1080 (default)"],
+  ["1920x1200", "1920 × 1200 (16:10)"],
   ["2560x1440", "2560 × 1440"],
+  ["2560x1600", "2560 × 1600 (16:10)"],
   ["3200x1800", "3200 × 1800"],
   ["3840x2160", "3840 × 2160 — sharp (Retina) on 4K screens"],
 ];
+// This PC's own screen size, offered first when the runtime's display can use it (wsmd checks
+// the same limits): desktop mode then fills the monitor without black bars.
+function displaySizesFor(d) {
+  const host = d.host_width && d.host_height ? `${d.host_width}x${d.host_height}` : "";
+  const fits = host && d.host_width >= 1024 && d.host_width <= 3840 && d.host_height >= 720 && d.host_height <= 2400;
+  const list = DISPLAY_SIZES.map(([v, label]) => [v, v === host ? `${label} — this PC's screen` : label]);
+  if (fits && !DISPLAY_SIZES.some(([v]) => v === host)) list.unshift([host, `${d.host_width} × ${d.host_height} — this PC's screen`]);
+  return list;
+}
 let displayLoaded = null;
 async function refreshDisplay() {
   let d;
@@ -572,7 +588,8 @@ async function refreshDisplay() {
   displayLoaded = d;
   const sel = $("display-size");
   sel.replaceChildren();
-  const sizes = DISPLAY_SIZES.some(([v]) => v === d.resolution) ? DISPLAY_SIZES : [[d.resolution, d.resolution.replace("x", " × ")], ...DISPLAY_SIZES];
+  const offered = displaySizesFor(d);
+  const sizes = offered.some(([v]) => v === d.resolution) ? offered : [[d.resolution, d.resolution.replace("x", " × ")], ...offered];
   sizes.forEach(([v, label]) => { const o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); });
   sel.value = d.resolution;
   $("display-apply").disabled = true;
@@ -722,6 +739,35 @@ $("start-menu-folder-toggle").onclick = async () => {
   b.disabled = false;
   refreshStartMenuFolder();
 };
+async function refreshDesktopMode() {
+  let r;
+  try { r = await api("/api/settings/desktop-mode"); } catch { return; }
+  const b = $("desktop-mode-toggle");
+  b.setAttribute("aria-pressed", String(!!r.enabled)); b.textContent = r.enabled ? "On" : "Off";
+  $("open-desktop").hidden = !r.enabled;
+}
+$("desktop-mode-toggle").onclick = async () => {
+  const b = $("desktop-mode-toggle"); const on = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/desktop-mode", { method: "POST", body: on ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change the setting.", "bad");
+    else toast(on ? "macOS now opens as one desktop window." : "Mac apps open in their own windows again.");
+  } catch { toast("Couldn't change the setting.", "bad"); }
+  b.disabled = false;
+  refreshDesktopMode();
+};
+$("open-desktop").onclick = async () => {
+  const b = $("open-desktop");
+  b.disabled = true;
+  try {
+    const r = await api("/api/desktop/open", { method: "POST" });
+    if (!r.ok) toast(r.error || "Couldn't open the macOS desktop.", "bad");
+  } catch { toast("Couldn't open the macOS desktop.", "bad"); }
+  b.disabled = false;
+};
+refreshDesktopMode();
+
 async function refreshIdleShutdown() {
   let r;
   try { r = await api("/api/settings/idle-shutdown"); } catch { return; }

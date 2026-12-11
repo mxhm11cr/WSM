@@ -1492,6 +1492,24 @@ int main() {
             if (value == "on") { std::filesystem::create_directories(wsm_root + "\\runtime\\config", iec); std::ofstream(marker) << "on\n"; }
             else if (value == "off") std::filesystem::remove(marker, iec);
             resp = value == "on" || value == "off" ? http_response(200, "OK", "{\"ok\":true}") : http_response(400, "Bad Request", "{\"ok\":false}");
+        } else if (method == "GET" && path == "/api/settings/desktop-mode") {
+            resp = http_response(200, "OK", std::string("{\"enabled\":") + (streamer.desktop_mode() ? "true" : "false") + "}");
+        } else if (method == "POST" && path == "/api/settings/desktop-mode") {
+            // The whole macOS screen in one window instead of a Windows window per Mac window.
+            const std::string value = extract_http_body(req);
+            if (value == "on" || value == "off") {
+                streamer.set_desktop_mode(value == "on");
+                resp = http_response(200, "OK", "{\"ok\":true}");
+            } else resp = http_response(400, "Bad Request", "{\"ok\":false}");
+        } else if (method == "POST" && path == "/api/desktop/open") {
+            // Desktop mode's window, started or resumed like an app.
+            std::string start_err;
+            const bool was_running = runtime.status().state == wsm::runtime::RtState::Running;
+            const bool ok = runtime.ensure_running(start_err);
+            if (!was_running || !streamer.watching()) streamer.kick();
+            streamer.show_desktop();
+            resp = ok ? http_response(200, "OK", "{\"ok\":true}")
+                      : http_response(500, "Internal Server Error", "{\"ok\":false,\"error\":\"" + json_escape_str(start_err) + "\"}");
         } else if (method == "GET" && path == "/api/settings/start-menu-folder") {
             resp = http_response(200, "OK", std::string("{\"enabled\":") +
                                  (wsm::runtime::start_menu_folder_enabled() ? "true" : "false") + "}");
@@ -1557,10 +1575,17 @@ int main() {
             resp = http_response(200, "OK", "{\"resolution\":\"" + runtime.display_resolution() + "\",\"host_width\":" +
                                  std::to_string(dm.dmPelsWidth) + ",\"host_height\":" + std::to_string(dm.dmPelsHeight) + "}");
         } else if (method == "POST" && path == "/api/settings/display") {
-            static const char* kSizes[] = {"1920x1080", "2560x1440", "3200x1800", "3840x2160"};
+            // 16:9 and 16:10 sizes, plus this PC's own screen (desktop mode then fills the monitor
+            // without black bars) when it is within what the runtime's display handles.
+            static const char* kSizes[] = {"1280x720", "1280x800", "1440x900", "1600x900", "1680x1050",
+                                           "1920x1080", "1920x1200", "2560x1440", "2560x1600", "3200x1800", "3840x2160"};
             const std::string want = extract_http_body(req);
+            DEVMODEW dm{}; dm.dmSize = sizeof(dm);
+            EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
+            const bool host_size = dm.dmPelsWidth >= 1024 && dm.dmPelsWidth <= 3840 && dm.dmPelsHeight >= 720 && dm.dmPelsHeight <= 2400 &&
+                                   want == std::to_string(dm.dmPelsWidth) + "x" + std::to_string(dm.dmPelsHeight);
             std::string disp_err;
-            if (std::find(std::begin(kSizes), std::end(kSizes), want) == std::end(kSizes)) disp_err = "Choose one of the listed screen sizes.";
+            if (!host_size && std::find(std::begin(kSizes), std::end(kSizes), want) == std::end(kSizes)) disp_err = "Choose one of the listed screen sizes.";
             if (disp_err.empty() && runtime.set_display_resolution(want, disp_err)) {
                 const bool running = runtime.status().pid != 0;
                 resp = http_response(200, "OK", std::string("{\"ok\":true,\"restart_needed\":") + (running ? "true" : "false") + "}");

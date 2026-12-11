@@ -264,6 +264,95 @@ WindowStreamer::WindowStreamer(compositor::RootlessCompositor& compositor, std::
     char tmp[MAX_PATH] = {};
     DWORD n = GetTempPathA(MAX_PATH, tmp);
     ppm_path_ = (n > 0 && n < MAX_PATH ? std::string(tmp) : root_ + "\\cache\\tmp\\") + "wsm_stream_frame.ppm";
+    std::error_code ec;
+    desktop_mode_.store(std::filesystem::exists(root_ + "\\runtime\\config\\desktop-mode", ec));
+}
+
+void WindowStreamer::set_desktop_mode(bool on) {
+    std::error_code ec;
+    const std::string marker = root_ + "\\runtime\\config\\desktop-mode";
+    if (on) { std::filesystem::create_directories(root_ + "\\runtime\\config", ec); std::ofstream(marker) << "on\n"; }
+    else std::filesystem::remove(marker, ec);
+    desktop_hidden_.store(false);
+    if (desktop_mode_.exchange(on) != on) {
+        // Every Windows window of the other mode goes; the next window list (~100 ms) brings
+        // this mode's own (rootless: one per Mac window again).
+        std::lock_guard<std::mutex> lk(mu_);
+        for (auto& [wid, g] : wins_) compositor_.destroy_window(kIdBase | wid);
+        wins_.clear();
+        menubar_pid_ = 0;
+        pid_offset_.clear();
+        host_fullscreen_.clear();
+        if (on && watching_.load()) apply_desktop_window(false);
+    }
+    if (watching_.load()) std::thread([this, on] { apply_guest_desktop_profile(on); }).detach();
+}
+
+void WindowStreamer::show_desktop() {
+    desktop_hidden_.store(false);
+    if (!desktop_mode_.load()) return;
+    std::lock_guard<std::mutex> lk(mu_);
+    apply_desktop_window(!watching_.load());
+}
+
+void WindowStreamer::apply_guest_desktop_profile(bool on) {
+    // Desktop mode shows macOS as a Mac does: the Dock (rootless mode hides it for good, so it
+    // stays out of cropped app windows) and the icons on the desktop. Dock and Finder restart
+    // only when something changed. /Library/WSM/desktop-mode tells wsm-trim.sh to leave them.
+    const std::string cmd = on
+        ? "sudo -n mkdir -p /Library/WSM; sudo -n touch /Library/WSM/desktop-mode; d=0; f=0; "
+          "if [ \"$(defaults read com.apple.dock autohide 2>/dev/null)\" != 0 ]; then "
+          "defaults write com.apple.dock autohide -bool false; defaults delete com.apple.dock autohide-delay 2>/dev/null; "
+          "defaults delete com.apple.dock autohide-time-modifier 2>/dev/null; d=1; fi; "
+          "if [ \"$(defaults read com.apple.finder CreateDesktop 2>/dev/null)\" != 1 ]; then "
+          "defaults write com.apple.finder CreateDesktop -bool true; f=1; fi; "
+          "[ $d = 1 ] && killall Dock 2>/dev/null; [ $f = 1 ] && killall Finder 2>/dev/null; true"
+        : "sudo -n rm -f /Library/WSM/desktop-mode; d=0; f=0; "
+          "if [ \"$(defaults read com.apple.dock autohide 2>/dev/null)\" != 1 ]; then "
+          "defaults write com.apple.dock autohide -bool true; defaults write com.apple.dock autohide-delay -float 86400; "
+          "defaults write com.apple.dock autohide-time-modifier -float 0; d=1; fi; "
+          "if [ \"$(defaults read com.apple.finder CreateDesktop 2>/dev/null)\" != 0 ]; then "
+          "defaults write com.apple.finder CreateDesktop -bool false; f=1; fi; "
+          "[ $d = 1 ] && killall Dock 2>/dev/null; [ $f = 1 ] && killall Finder 2>/dev/null; true";
+    quick(cmd, nullptr, 15000, false);
+}
+
+// Caller holds mu_.
+void WindowStreamer::apply_desktop_window(bool disconnected) {
+    for (auto it = wins_.begin(); it != wins_.end();) {
+        if (it->first == kDesktopWid) { ++it; continue; }
+        compositor_.destroy_window(kIdBase | it->first);
+        it = wins_.erase(it);
+    }
+    menubar_pid_ = 0;
+    if (disconnected || desktop_hidden_.load()) {
+        if (wins_.erase(kDesktopWid)) compositor_.destroy_window(kIdBase | kDesktopWid);
+        return;
+    }
+    const bool fresh = !wins_.count(kDesktopWid);
+    GuestWin& g = wins_[kDesktopWid];
+    if (!fresh && g.w == screen_w_ && g.h == screen_h_) return;
+    g.wid = kDesktopWid; g.layer = 0; g.x = 0; g.y = 0; g.w = screen_w_; g.h = screen_h_;
+    g.owner = "macOS"; g.created = true; g.last_hash = 0; g.changed_ms = now_ms();
+    // A normal Windows window (title bar, resizable, maximizable), first sized to show the Mac
+    // screen at most 1:1 and at most 90 % of the work area, centred. The user sizes it from
+    // then on; the screen is scaled to fit. Bounds are in points (the compositor's UI scale).
+    const float k = compositor_.ui_scale();
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    RECT frame{0, 0, 0, 0};
+    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    const double extra_w = (frame.right - frame.left) / k, extra_h = (frame.bottom - frame.top) / k;
+    const double aw = (wa.right - wa.left) / k * 0.9 - extra_w, ah = (wa.bottom - wa.top) / k * 0.9 - extra_h;
+    const double f = std::min({1.0, aw / std::max(1, screen_w_), ah / std::max(1, screen_h_)});
+    const int w = static_cast<int>(screen_w_ * f + extra_w), h = static_cast<int>(screen_h_ * f + extra_h);
+    proto::WindowDescriptor d{};
+    d.window_id = kIdBase | kDesktopWid;
+    d.style_flags = 1u << 7;   // desktop: whole screen, scaled to fit
+    d.bounds = {static_cast<int>(wa.left / k + ((wa.right - wa.left) / k - w) / 2),
+                static_cast<int>(wa.top / k + ((wa.bottom - wa.top) / k - h) / 2), w, h};
+    d.visible = 1;
+    compositor_.create_or_update_window(d, "macOS (WSM)");
 }
 
 WindowStreamer::~WindowStreamer() { stop(); }
@@ -419,6 +508,7 @@ bool WindowStreamer::launch_app(const std::string& app, std::string& err) {
         cmd = "xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || { sudo -n xcodebuild -license accept; sudo -n xcodebuild -runFirstLaunch; } >/dev/null 2>&1; " + cmd;
         timeout_ms = 300000;
     }
+    desktop_hidden_.store(false);   // desktop mode: a closed desktop window comes back with the app
     {
         // The user asked for it: its windows may show now (also when it was started hidden).
         std::lock_guard<std::mutex> lk(mu_);
@@ -839,6 +929,7 @@ void WindowStreamer::watch_loop() {
                                 std::string out;
                                 int trc = guest_exec("zsh ~/Library/Caches/WSM/wsm-trim.sh", &out, 120000);
                                 trim_report_ = out;
+                                if (desktop_mode_.load()) apply_guest_desktop_profile(true);
                                 prewarm_apps();
                                 mount_share();
                                 // After the first app launch has had the disk to itself.
@@ -1024,6 +1115,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
 
     std::vector<uint32_t> gone;
     std::lock_guard<std::mutex> lk(mu_);
+    if (desktop_mode_.load()) { apply_desktop_window(list == kDisconnected); return; }
     {
         // Stacking (and bounds) signature: while it just changed, the screen may already show
         // the new order while this list doesn't yet (see capture_loop's clean frames).
@@ -1197,7 +1289,7 @@ bool WindowStreamer::lookup(uint64_t host_id, GuestWin& out) const {
 }
 
 bool WindowStreamer::focus_guest_window(const GuestWin& g, bool pointer_click, int x, int y) {
-    if (!app_layer(g.layer)) return true;
+    if (!app_layer(g.layer) || g.wid == kDesktopWid) return true;
     std::vector<FocusBounds> windows; int sw = 0, sh = 0;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -1553,7 +1645,7 @@ void WindowStreamer::capture_loop() {
                 if (auto wi = wins_.find(g.wid); wi != wins_.end()) wi->second.covered_rects = static_cast<int>(cover.size());
             }
             Out o{g.wid, pw, ph, 0, ph - 1, true, {}};
-            o.radius = full.count(g.wid) ? 0.0 : (app_layer(g.layer) ? 24.0 : 8.0) * std::min(sx, sy);
+            o.radius = full.count(g.wid) || g.wid == kDesktopWid ? 0.0 : (app_layer(g.layer) ? 24.0 : 8.0) * std::min(sx, sy);
             o.px.resize(static_cast<size_t>(pw) * ph * 4);
             const size_t stride = static_cast<size_t>(pw) * 4;
             for (int row = 0; row < ph; ++row) {
@@ -1873,6 +1965,7 @@ void WindowStreamer::debug_key(const std::string& q) {
 }
 
 int WindowStreamer::hit_caption(uint64_t window_id, int x, int y) {
+    if (is_desktop(window_id)) return 0;   // all of it is the Mac screen: input for macOS
     GuestWin g;
     if (!lookup(window_id, g)) return 0;
     {
@@ -2028,6 +2121,7 @@ void WindowStreamer::menubar_loop() {
     int64_t edge_since = 0, edge_last = 0;   // pointer resting against the top edge (no room above the window)
     while (running_.load()) {
         Sleep(40);
+        if (desktop_mode_.load()) continue;   // the desktop shows macOS's own menu bar
         if (now_ms() - last_fit > 1000) { last_fit = now_ms(); fit_offscreen_windows(); }
         const uint64_t fid = focused_host_id_.load();
         const float k = compositor_.ui_scale();
@@ -2106,7 +2200,7 @@ void WindowStreamer::on_resize_drag(uint64_t window_id, int phase, int edge, int
     // resize band straddles it), so a window that can't be resized only gets a click on its
     // border.
     GuestWin g;
-    if (!lookup(window_id, g) || !app_layer(g.layer) || g.w <= 2 || g.h <= 2) return;
+    if (is_desktop(window_id) || !lookup(window_id, g) || !app_layer(g.layer) || g.w <= 2 || g.h <= 2) return;
     std::pair<int, int> off{0, 0};
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -2148,6 +2242,19 @@ void WindowStreamer::on_resize_drag(uint64_t window_id, int phase, int edge, int
 }
 
 bool WindowStreamer::on_window_action(const proto::WindowActionEvent& ev) {
+    if (is_desktop(ev.window_id)) {
+        // Moving, sizing and fullscreen are Windows' own here; macOS keeps its screen as it is.
+        if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus)) release_held_input(false);
+        if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Close)) {
+            // Closes the window only: the Mac apps keep running (the runtime pauses when idle).
+            // Opening an app or "Open macOS desktop" brings it back.
+            release_held_input(true);
+            desktop_hidden_.store(true);
+            std::lock_guard<std::mutex> lk(mu_);
+            apply_desktop_window(true);
+        }
+        return true;
+    }
     GuestWin g;
     if (!lookup(ev.window_id, g)) return (ev.window_id & kIdBase) != 0;
     if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus)) {

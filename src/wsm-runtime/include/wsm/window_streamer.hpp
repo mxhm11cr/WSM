@@ -70,6 +70,14 @@ public:
     // Reconnects the window watcher now (after the runtime resumes).
     void kick();
 
+    // Desktop mode: the whole macOS screen (menu bar, Dock, desktop and every app window) in one
+    // resizable Windows window, instead of one Windows window per Mac window. Saved in
+    // runtime\config\desktop-mode; switching applies at once, also inside macOS (Dock shown).
+    bool desktop_mode() const noexcept { return desktop_mode_.load(); }
+    void set_desktop_mode(bool on);
+    // Shows the desktop window again after the user closed it (opening an app does too).
+    void show_desktop();
+
     bool watching() const noexcept { return watching_.load(); }
     bool desktop_ready() const noexcept { return watching_ && setup_detection_known_ && !setup_active_; }
     bool launching() const { std::lock_guard<std::mutex> lock(mu_); return !pending_launches_.empty(); }
@@ -134,6 +142,13 @@ private:
     // The layer a toolbar popup takes (GuestWin::toolbar_popup): macOS's pop-up menu layer, so every
     // !app_layer() path treats it as one.
     static constexpr int kPopupLayer = 101;
+    // Desktop mode's one window: the runtime's whole screen.
+    static constexpr uint32_t kDesktopWid = 0xFFFFFF02u;
+    std::atomic<bool> desktop_mode_{false};
+    std::atomic<bool> desktop_hidden_{false};   // closed by the user, until an app opens or show_desktop()
+    void apply_desktop_window(bool disconnected);   // caller holds mu_
+    void apply_guest_desktop_profile(bool on);      // Dock and desktop icons inside macOS
+    bool is_desktop(uint64_t host_id) const noexcept { return (host_id & kIdBase) && static_cast<uint32_t>(host_id & 0xFFFFFFFFu) == kDesktopWid; }
     std::atomic<uint64_t> focused_host_id_{0};   // the app window Windows has focused
     int menubar_x0_ = 0, menubar_x1_ = 0, menubar_h_ = 0;   // app menus in the runtime, points (mu_)
     std::pair<int, int> menubar_off_{0, 0};       // host = runtime + this, for the bar and its menus (mu_)
