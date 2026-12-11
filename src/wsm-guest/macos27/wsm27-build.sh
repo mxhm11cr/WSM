@@ -21,7 +21,7 @@
 #     log STEP     the step's whole log
 set -u
 STEP=${1:-}; ARG=${2:-}
-W=/Volumes/WSMWork
+W=${WSM27_WORK:-/Volumes/WSMWork}
 S=$W/wsm27            # state: <step>.log, <step>.exit
 KIT=$W/kit/v3-kit
 GG=$W/gg/nullmoth-golden-gate.sh
@@ -66,7 +66,7 @@ background() {
     if [ -f "$S/$STEP.pid" ] && kill -0 "$(cat "$S/$STEP.pid")" 2>/dev/null; then say "RUNNING $STEP"; exit 0; fi
     rm -f "$S/$STEP.exit"
     # Fully detached from the SSH channel (or SSH would wait for it), and deaf to its hang-up.
-    ( trap '' HUP; cd /tmp; "$@" > "$S/$STEP.log" 2>&1; echo $? > "$S/$STEP.exit" ) > /dev/null 2>&1 < /dev/null &
+    ( trap '' HUP; cd /tmp; ( "$@"  )> "$S/$STEP.log" 2>&1; echo $? > "$S/$STEP.exit" ) > /dev/null 2>&1 < /dev/null &
     echo $! > "$S/$STEP.pid"
     disown 2>/dev/null || true
     say "STARTED $STEP"
@@ -109,7 +109,9 @@ do_fetch() {
 
 do_collections() {
     set -e
+    chmod 755 "$W"
     mkdir -p -m 700 "$KC" "$KCWORK"
+    chmod 700 "$KC" "$KCWORK"
     bash "$KIT/laydown/make-kernel-collections.sh" --out "$KC" --work "$KCWORK" --apply
     # The KDK it downloaded also has the three Apple graphics kexts 27's boot needs (fixconfig).
     dmg=$(ls "$KCWORK"/$KDK_DMG 2>/dev/null | head -1)
@@ -126,6 +128,8 @@ do_collections() {
 }
 
 do_laydown() {
+set -e
+chmod 755 "$W"
     bash "$KIT/laydown/lay-down-27.sh" --work "$LAY" --kernel-collections "$KC" --user wsm --enable-ssh --apply
 }
 
@@ -174,6 +178,7 @@ prepare)
         diskutil eraseDisk APFS WSMWork GPT "$disk" >/dev/null || die "couldn't format the work disk $disk"
     fi
     [ -d "$W" ] || die "the work disk didn't mount"
+    chmod 755 "$W"
     mkdir -p "$S"
     free=$(df -g "$W" | awk 'NR==2 {print $4}')
     [ "${free:-0}" -ge 60 ] || die "the work disk has only ${free} GB free"
