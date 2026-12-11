@@ -1,0 +1,40 @@
+diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
+index 9ce42b2..6d3f803 100644
+--- a/crates/reims-vgpu/src/graphics.rs
++++ b/crates/reims-vgpu/src/graphics.rs
+@@ -421,6 +421,26 @@ const FALLBACK_MODE: Mode = Mode {
+     scale_120ths: 0,
+ };
+ 
++/// WSM (local): the mode a display without a window offers. `REIMS_VGPU_HEADLESS_MODE` gives its
++/// size, `<width>x<height>` (WSM runs the device headless and chooses the guest's screen size
++/// there, #165), its width rounded down to a multiple of 16 and its height to even as a window's
++/// are, each side 640 to 7680; otherwise, or for a size past those, [`FALLBACK_MODE`]. Read once.
++fn headless_mode() -> Mode {
++    static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
++    *MODE.get_or_init(|| {
++        let parsed = std::env::var("REIMS_VGPU_HEADLESS_MODE").ok().and_then(|v| {
++            let (w, h) = v.trim().split_once(['x', 'X'])?;
++            let (w, h) = (w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?);
++            let ok = |v: u32| (640..=7680).contains(&v);
++            (ok(w) && ok(h)).then_some((w / 16 * 16, h / 2 * 2))
++        });
++        match parsed {
++            Some((width, height)) => Mode { width, height, ..FALLBACK_MODE },
++            None => FALLBACK_MODE,
++        }
++    })
++}
++
+ /// The displays `config` makes ([`GraphicsConfig::display_count`]): 0 and 1 are one;
+ /// [`Error::InvalidArgument`] for a count past `RGFX_DISPLAYS_MAX`, or display windows that are
+ /// not one for each display from 1 where display 0 has a window, and none where it has none.
+@@ -5131,7 +5151,7 @@ struct HeadlessScreen {
+ 
+ impl Screen for HeadlessScreen {
+     fn mode(&self) -> Mode {
+-        FALLBACK_MODE
++        headless_mode()
+     }
+ 
+     fn scanout(&self, scanout: Option<Scanout>) {

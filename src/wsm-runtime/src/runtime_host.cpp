@@ -1,10 +1,18 @@
+#include "wsm/child_processes.hpp"
 #include "wsm/runtime_host.hpp"
 #include "wsm/qmp_unix.hpp"
+#include "wsm/qemu_extra_args.hpp"
+#include "wsm/process_identity.hpp"
+#include "wsm/vm_health.hpp"
+#include "wsm/ssh_port.hpp"
+#include "wsm/graphics_fallback.hpp"
+#include "wsm/macos27.hpp"
 
 #include <windows.h>
 #include <psapi.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -45,7 +53,7 @@ int RuntimeHost::reims(const std::string& args, std::string* out) const {
     si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = nul;   // never wait on an input nobody gives
     PROCESS_INFORMATION pi{};
     std::vector<char> buf(cmd.begin(), cmd.end()); buf.push_back(0);
-    BOOL started = CreateProcessA(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, root_.c_str(), &si, &pi);
+    BOOL started = wsm::runtime::create_owned_process_a(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, root_.c_str(), &si, &pi);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!started) {
         CloseHandle(rd); CloseHandle(wr); return -1;
@@ -66,12 +74,7 @@ uint32_t RuntimeHost::pid() const {
     std::ifstream f(vm_dir_ + "\\qemu.pid");
     uint32_t p = 0;
     if (!(f >> p) || !p) return 0;
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, p);
-    if (!h) return 0;
-    DWORD code = 0;
-    bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
-    CloseHandle(h);
-    return alive ? p : 0;
+    return process_runs_executable(p, root_ + "\\runtime\\reims-ctl\\qemu\\current\\bin\\qemu-system-x86_64.exe") ? p : 0;
 }
 
 bool RuntimeHost::qmp(const std::string& json, std::string& resp, uint32_t timeout_ms) const {
@@ -84,7 +87,8 @@ RtStatus RuntimeHost::status() const {
     s.pid = pid();
     if (!s.pid) { s.state = RtState::Off; return s; }
     std::string r;
-    if (!qmp("{\"execute\":\"query-status\"}", r, 1500)) s.state = RtState::Starting;
+    s.qmp_reachable = qmp("{\"execute\":\"query-status\"}", r, 1500);
+    if (!s.qmp_reachable) s.state = RtState::Starting;
     else if (r.find("\"running\": true") != std::string::npos || r.find("\"running\":true") != std::string::npos) s.state = RtState::Running;
     else if (r.find("\"paused\"") != std::string::npos) s.state = RtState::Paused;
     else if (r.find("shutdown") != std::string::npos) s.state = RtState::Stopping;
@@ -124,12 +128,115 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
     // (two QEMUs on one disk) or change its options meanwhile.
     if (std::filesystem::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
     if (st.state == RtState::Running || st.state == RtState::Starting) return done();
-    if (st.state == RtState::Paused) { if (!resume(err)) return false; return done(); }
+    if (st.state == RtState::Paused) {
+        if (!resume(err)) return false;
+        Sleep(250);
+        if (status().state != RtState::Paused) return done();
+        const std::string tail = qemu_log_tail(8192);
+        if (tail.find("WHPX: Unexpected VP exit code 4") == std::string::npos) {
+            err = "The macOS runtime remains paused. Save a diagnostic report in Settings.";
+            return false;
+        }
+        std::lock_guard<std::mutex> l(mu_);
+        if (reims("stop " + vm_ + " --force") != 0 || reims("start " + vm_) != 0) {
+            err = "The stopped macOS runtime couldn't be restarted."; return false;
+        }
+        return done();
+    }
     std::lock_guard<std::mutex> l(mu_);
+    // A PID may now belong to another program. Preserve its file for diagnostics, and
+    // never let a stale PID prevent startup or cause an unrelated process to be stopped.
+    if (!pid() && fs::exists(vm_dir_ + "\\qemu.pid")) {
+        std::string reply;
+        if (qmp("{\"execute\":\"query-status\"}", reply, 500)) {
+            err = "The runtime process identity couldn't be verified. Save a diagnostic report."; return false;
+        }
+        std::error_code ec;
+        fs::rename(vm_dir_ + "\\qemu.pid", vm_dir_ + "\\qemu.pid.stale-" + std::to_string(GetTickCount64()), ec);
+        if (ec) { err = "WSM couldn't preserve the stale runtime process record."; return false; }
+    }
     apply_profile();
+    ensure_free_ssh_port();
     std::string out;
-    if (reims("start " + vm_, &out) != 0) { err = "The macOS runtime didn't start."; return false; }
+    if (reims("start " + vm_, &out) != 0) {
+        // A GPU below reims-vgpu's floor makes QEMU exit at once (Intel Iris Xe, #193): start
+        // on VMware SVGA instead, which every PC can draw (graphics_fallback.hpp).
+        const auto fault = gpu_fault_in_log(out + qemu_log_tail(64 * 1024));
+        if (fault == GpuFault::BelowFloor && graphics() == "reims-vgpu" &&
+            gpu_action(fault, 0, is_macos27()) == GpuAction::UseCompatible &&
+            reims("set " + vm_ + " --graphics vmware-svga") == 0) {
+            record_graphics_fallback(gpu_fault_name(fault));
+            if (reims("start " + vm_, &out) == 0) return done();
+        }
+        err = fault == GpuFault::BelowFloor && is_macos27()
+                  ? "This PC's graphics can't run macOS 27, which needs GPU acceleration (the GPU lacks Vulkan features WSM's runtime needs)."
+                  : "The macOS runtime didn't start.";
+        return false;
+    }
     return done();
+}
+
+void RuntimeHost::resources(int& cpus, uint64_t& memory_mib) const {
+    cpus = 4; memory_mib = 5120;
+    std::ifstream toml(vm_dir_ + "\\vm.toml");
+    for (std::string line; std::getline(toml, line);) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq);
+        key.erase(0, key.find_first_not_of(" \t"));
+        key.erase(key.find_last_not_of(" \t") + 1);
+        const long long v = std::atoll(line.c_str() + eq + 1);
+        if (key == "cpus" && v > 0 && v <= 64) cpus = static_cast<int>(v);
+        if (key == "memory_mib" && v >= 1024) memory_mib = static_cast<uint64_t>(v);
+    }
+}
+
+bool RuntimeHost::set_resources(int cpus, uint64_t memory_mib, std::string& err) {
+    if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
+    if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
+    std::lock_guard<std::mutex> l(mu_);
+    if (reims("set " + vm_ + " --cpus " + std::to_string(cpus) + " --memory " + std::to_string(memory_mib) + "M") != 0) {
+        err = "WSM couldn't save the runtime's resources."; return false;
+    }
+    return true;
+}
+
+std::string RuntimeHost::display_resolution() const {
+    std::ifstream toml(vm_dir_ + "\\vm.toml");
+    bool in_display = false;
+    for (std::string line; std::getline(toml, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line[0] == '[') { in_display = line == "[display]"; continue; }
+        const auto eq = line.find('=');
+        if (!in_display || eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq);
+        key.erase(0, key.find_first_not_of(" \t"));
+        key.erase(key.find_last_not_of(" \t") + 1);
+        if (key != "resolution") continue;
+        const auto a = line.find('"', eq), b = line.rfind('"');
+        if (a != std::string::npos && b > a) return line.substr(a + 1, b - a - 1);
+    }
+    return "1920x1080";
+}
+
+bool RuntimeHost::set_display_resolution(const std::string& resolution, std::string& err) {
+    if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
+    if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
+    std::lock_guard<std::mutex> l(mu_);
+    if (reims("set " + vm_ + " --resolution " + resolution + " --env REIMS_VGPU_HEADLESS_MODE=" + resolution) != 0) { err = "WSM couldn't save the Mac screen size."; return false; }
+    return true;
+}
+
+void RuntimeHost::ensure_free_ssh_port() {
+    // Only while the runtime is off: QEMU itself holds the port while it runs.
+    if (pid()) return;
+    const int current = runtime_ssh_port(root_, vm_);
+    if (tcp_port_free(current)) return;
+    const int next = pick_free_ssh_port(current);
+    if (next <= 0 || next == current) return;
+    if (reims("set " + vm_ + " --ssh-port " + std::to_string(next)) == 0)
+        std::ofstream(root_ + "\\logs\\runtime.log", std::ios::app)
+            << "SSH port " << current << " is used by another program; the runtime now uses " << next << "\n";
 }
 
 void RuntimeHost::apply_profile() {
@@ -154,12 +261,15 @@ void RuntimeHost::apply_profile() {
     // marker file could claim options that are gone): frames pushed by QEMU's VNC server, zero
     // writes stored as nothing (so the image can shrink), and two QMP sockets of WSM's own,
     // held open for input and frame capture (QEMU serves one client per QMP socket).
-    if (all.find("wsm-cap.sock") == std::string::npos) {
-        std::string d = vm_dir_;
-        for (auto& c : d) if (c == '\\') c = '/';
-        reims("set " + vm_ + " --extra-args \"-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on"
-              " -qmp unix:" + d + "/wsm-in.sock,server=on,wait=off -qmp unix:" + d + "/wsm-cap.sock,server=on,wait=off\"");
+    std::string d = vm_dir_;
+    for (auto& c : d) if (c == '\\') c = '/';
+    if (all.find("unix:" + d + "/wsm-cap.sock") == std::string::npos ||
+        all.find("l2-cache-size=32M") == std::string::npos ||
+        has_work_disk() != (all.find("id=wsmwork") != std::string::npos)) {
+        reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"");
     }
+    // The QEMU log, kept small (warnings only): without it WSM can't see the GPU being lost.
+    if (!toml_logs_enabled(all)) reims("set " + vm_ + " --logs true --log-level warn");
     std::string v = profile_state();
     if (v.empty() || v == "0") {
         v = "1";
@@ -194,6 +304,50 @@ void RuntimeHost::confirm_disk_profile(bool came_up) {
     ensure_running(e);
 }
 
+std::string RuntimeHost::wsm_extra_args() const {
+    std::string d = vm_dir_;
+    for (auto& c : d) if (c == '\\') c = '/';
+    std::string a = "-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
+                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-in.sock,server=on,wait=off") +
+                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-cap.sock,server=on,wait=off");
+    if (has_work_disk()) a += " " + work_disk_extra_args(vm_dir_ + "\\" + kWorkDisk);
+    return a;
+}
+
+bool RuntimeHost::has_work_disk() const {
+    return std::filesystem::exists(vm_dir_ + "\\" + kWorkDisk);
+}
+
+bool RuntimeHost::set_work_disk(bool attach, std::string& err) {
+    namespace fs = std::filesystem;
+    std::lock_guard<std::mutex> l(mu_);
+    if (pid()) { err = "macOS must be shut down first."; return false; }
+    const std::string disk = vm_dir_ + "\\" + kWorkDisk;
+    std::error_code ec;
+    if (attach && !fs::exists(disk)) {
+        // Sparse: it only takes the space macOS writes to it (about 50 GB at the peak).
+        const std::string bin = root_ + "\\runtime\\reims-ctl\\qemu\\current\\bin\\qemu-img.exe";
+        std::string cl = "\"" + bin + "\" create -f qcow2 -o cluster_size=2M \"" + disk + "\" " + std::to_string(kWorkDiskGiB) + "G";
+        STARTUPINFOA si{}; si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        DWORD rc = 1;
+        if (wsm::runtime::create_owned_process_a(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                                                  nullptr, nullptr, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 120000);
+            GetExitCodeProcess(pi.hProcess, &rc);
+            CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        }
+        if (rc != 0 || !fs::exists(disk)) { fs::remove(disk, ec); err = "WSM couldn't create the work disk."; return false; }
+    }
+    if (!attach) fs::remove(disk, ec);
+    if (!attach && fs::exists(disk)) { err = "WSM couldn't delete the work disk."; return false; }
+    if (reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"") != 0) {
+        err = attach ? "WSM couldn't attach the work disk." : "WSM couldn't detach the work disk.";
+        return false;
+    }
+    return true;
+}
+
 bool RuntimeHost::compact(std::string& err, uint64_t* before_bytes, uint64_t* after_bytes) {
     namespace fs = std::filesystem;
     std::lock_guard<std::mutex> l(mu_);
@@ -213,7 +367,7 @@ bool RuntimeHost::compact(std::string& err, uint64_t* before_bytes, uint64_t* af
         si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
         PROCESS_INFORMATION pi{};
         std::string cl = cmdline;
-        if (!CreateProcessA(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
+        if (!wsm::runtime::create_owned_process_a(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
                             nullptr, nullptr, &si, &pi)) return -1;
         DWORD w = WaitForSingleObject(pi.hProcess, timeout_ms);
         if (w != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 1);
@@ -247,6 +401,66 @@ bool RuntimeHost::shutdown(std::string& err) {
     std::string r;
     qmp("{\"execute\":\"cont\"}", r);  // a paused guest can't hear the power button
     if (reims("stop " + vm_) != 0) { err = "The runtime didn't shut down cleanly."; return false; }
+    return true;
+}
+
+std::string RuntimeHost::qemu_log_tail(size_t bytes) const {
+    for (const char* rel : {"\\logs\\qemu.log", "\\qemu.log"}) {
+        std::ifstream f(vm_dir_ + rel, std::ios::binary | std::ios::ate);
+        if (!f) continue;
+        const auto end = f.tellg();
+        const auto want = static_cast<std::streamoff>(bytes);
+        f.seekg(end > want ? end - want : std::streampos(0));
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    }
+    return {};
+}
+
+std::string RuntimeHost::graphics() const {
+    std::ifstream toml(vm_dir_ + "\\vm.toml", std::ios::binary);
+    return toml_graphics(std::string(std::istreambuf_iterator<char>(toml), {}));
+}
+
+bool RuntimeHost::is_macos27() const {
+    if (fs::exists(vm_dir_ + "\\" + kRecoveryOpenCore)) return true;
+    std::ifstream f(root_ + "\\runtime\\config\\macos27.json", std::ios::binary);
+    const std::string j(std::istreambuf_iterator<char>(f), {});
+    return j.find("\"macos27\":true") != std::string::npos;
+}
+
+int RuntimeHost::gpu_fault() const {
+    return static_cast<int>(gpu_fault_in_log(qemu_log_tail(64 * 1024)));
+}
+
+void RuntimeHost::record_graphics_fallback(const std::string& reason) const {
+    std::ofstream(root_ + "\\runtime\\config\\graphics-fallback.json", std::ios::trunc)
+        << "{\"reason\":\"" << reason << "\",\"time\":" << static_cast<long long>(time(nullptr)) << "}\n";
+    std::ofstream(root_ + "\\logs\\runtime.log", std::ios::app)
+        << "graphics: switched to VMware SVGA (" << reason << ")\n";
+}
+
+bool RuntimeHost::set_graphics(const std::string& mode, std::string& err) {
+    if (mode != "reims-vgpu" && mode != "vmware-svga") { err = "Unknown graphics mode."; return false; }
+    if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
+    if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
+    if (mode == "vmware-svga" && is_macos27()) { err = "macOS 27 only runs with GPU acceleration."; return false; }
+    std::error_code ec;
+    if (graphics() == mode) {
+        if (mode == "reims-vgpu") fs::remove(root_ + "\\runtime\\config\\graphics-fallback.json", ec);
+        return true;
+    }
+    std::lock_guard<std::mutex> l(mu_);
+    if (pid()) {
+        std::string r;
+        qmp("{\"execute\":\"cont\"}", r);
+        if (reims("stop " + vm_) != 0) reims("stop " + vm_ + " --force");
+    }
+    // reims-ctl makes the OpenCore image again for the other graphics' drivers.
+    if (reims("set " + vm_ + " --graphics " + mode) != 0) { err = "WSM couldn't change the graphics."; return false; }
+    if (mode == "reims-vgpu") {
+        fs::remove(root_ + "\\runtime\\config\\graphics-fallback.json", ec);
+        fs::remove(root_ + "\\runtime\\config\\gpu-lost", ec);
+    }
     return true;
 }
 

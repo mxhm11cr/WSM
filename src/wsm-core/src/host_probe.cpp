@@ -9,7 +9,6 @@
 #include <sstream>
 #include <vector>
 
-#pragma comment(lib, "WinHvPlatform.lib")
 #pragma comment(lib, "dxgi.lib")
 
 namespace wsm::core {
@@ -137,13 +136,38 @@ std::string read_os_version() {
 WhpxCapabilities probe_whpx(bool verify_partition_lifecycle) {
     WhpxCapabilities caps{};
 
-    HMODULE hWhp = LoadLibraryW(L"WinHvPlatform.dll");
+    // WinHvPlatform.dll is resolved at run time, never imported: on Windows on ARM the system copy is ARM64
+    // only, and an x64 wsmd.exe that imported it would fail to start with 0xc000007b before any of this
+    // ran (#201). ARM64 hosts never use WHPX; the runtime runs on QEMU TCG there.
+    if (host_is_arm64()) {
+        caps.error_detail = "Windows on ARM: the runtime is emulated (QEMU TCG), WHPX is not used.";
+        caps.failed_step = "arm64";
+        return caps;
+    }
+    HMODULE hWhp = LoadLibraryExW(L"WinHvPlatform.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!hWhp) {
         caps.error_detail = "WinHvPlatform.dll not found. Enable Windows Hypervisor Platform.";
+        caps.failed_step = "dll";
+        return caps;
+    }
+    struct Unload { HMODULE h; ~Unload() { FreeLibrary(h); } } unload{hWhp};
+    auto WHvGetCapability = reinterpret_cast<decltype(&::WHvGetCapability)>(GetProcAddress(hWhp, "WHvGetCapability"));
+    auto WHvCreatePartition = reinterpret_cast<decltype(&::WHvCreatePartition)>(GetProcAddress(hWhp, "WHvCreatePartition"));
+    auto WHvSetPartitionProperty =
+        reinterpret_cast<decltype(&::WHvSetPartitionProperty)>(GetProcAddress(hWhp, "WHvSetPartitionProperty"));
+    auto WHvSetupPartition = reinterpret_cast<decltype(&::WHvSetupPartition)>(GetProcAddress(hWhp, "WHvSetupPartition"));
+    auto WHvCreateVirtualProcessor =
+        reinterpret_cast<decltype(&::WHvCreateVirtualProcessor)>(GetProcAddress(hWhp, "WHvCreateVirtualProcessor"));
+    auto WHvDeleteVirtualProcessor =
+        reinterpret_cast<decltype(&::WHvDeleteVirtualProcessor)>(GetProcAddress(hWhp, "WHvDeleteVirtualProcessor"));
+    auto WHvDeletePartition = reinterpret_cast<decltype(&::WHvDeletePartition)>(GetProcAddress(hWhp, "WHvDeletePartition"));
+    if (!WHvGetCapability || !WHvCreatePartition || !WHvSetPartitionProperty || !WHvSetupPartition ||
+        !WHvCreateVirtualProcessor || !WHvDeleteVirtualProcessor || !WHvDeletePartition) {
+        caps.error_detail = "WinHvPlatform.dll is missing WHPX functions. Install the latest Windows updates.";
+        caps.failed_step = "dll";
         return caps;
     }
     caps.dll_present = true;
-    FreeLibrary(hWhp);
 
     WHV_CAPABILITY cap{};
     UINT32 written = 0;
@@ -153,6 +177,7 @@ WhpxCapabilities probe_whpx(bool verify_partition_lifecycle) {
         oss << "WHvGetCapability(HypervisorPresent) failed or false (hr=0x"
             << std::hex << static_cast<uint32_t>(hr) << ")";
         caps.error_detail = oss.str();
+        caps.failed_step = "hypervisor";
         return caps;
     }
     caps.hypervisor_present = true;
@@ -173,6 +198,12 @@ WhpxCapabilities probe_whpx(bool verify_partition_lifecycle) {
     }
 
     if (verify_partition_lifecycle) {
+        auto failed = [&](const char* step, HRESULT code) {
+            std::ostringstream oss;
+            oss << step << " failed (hr=0x" << std::hex << static_cast<uint32_t>(code) << ")";
+            caps.error_detail = oss.str();
+            caps.failed_step = "partition";
+        };
         WHV_PARTITION_HANDLE partition = nullptr;
         hr = WHvCreatePartition(&partition);
         if (SUCCEEDED(hr) && partition != nullptr) {
@@ -187,21 +218,48 @@ WhpxCapabilities probe_whpx(bool verify_partition_lifecycle) {
                         caps.partition_create_verified = true;
                         WHvDeleteVirtualProcessor(partition, 0);
                     } else {
-                        caps.error_detail = "WHvCreateVirtualProcessor failed";
+                        failed("WHvCreateVirtualProcessor", hr);
                     }
                 } else {
-                    caps.error_detail = "WHvSetupPartition failed";
+                    failed("WHvSetupPartition", hr);
                 }
             } else {
-                caps.error_detail = "WHvSetPartitionProperty(ProcessorCount) failed";
+                failed("WHvSetPartitionProperty(ProcessorCount)", hr);
             }
             WHvDeletePartition(partition);
         } else {
-            caps.error_detail = "WHvCreatePartition failed";
+            failed("WHvCreatePartition", hr);
         }
     }
 
     return caps;
+}
+
+bool host_is_arm64() {
+    USHORT process = 0, native = 0;
+    return IsWow64Process2(GetCurrentProcess(), &process, &native) && native == IMAGE_FILE_MACHINE_ARM64;
+}
+
+bool runtime_emulated() {
+    if (host_is_arm64()) return true;
+    char v[16]{};
+    const DWORD n = GetEnvironmentVariableA("REIMS_ACCEL", v, sizeof(v));
+    return n > 0 && n < sizeof(v) && _stricmp(v, "tcg") == 0;
+}
+
+std::string whpx_unavailable_message(const WhpxCapabilities& caps) {
+    if (caps.hypervisor_present && caps.partition_create_verified) return "";
+    if (caps.failed_step == "dll")
+        return "Windows Hypervisor Platform is turned off. Turn on \"Windows Hypervisor Platform\" and \"Virtual Machine Platform\" "
+               "in Windows Features (Turn Windows features on or off), then restart Windows.";
+    if (caps.failed_step == "hypervisor")
+        return "Windows Hypervisor Platform is installed, but the Windows hypervisor isn't running. Turn on CPU virtualization in "
+               "BIOS/UEFI: on AMD PCs it is called \"SVM Mode\" or \"AMD-V\" and is often off by default; on Intel PCs \"Intel "
+               "Virtualization Technology\" or \"VT-x\". If it is already on, open Command Prompt as administrator, run "
+               "\"bcdedit /set hypervisorlaunchtype auto\" and restart Windows.";
+    return "Windows Hypervisor Platform is on, but Windows refused to create a virtual machine (" + caps.error_detail +
+           "). Restart Windows and try again; if it keeps failing, install the latest Windows updates and update "
+           "or close other virtualization software (older VirtualBox or VMware, Android emulators).";
 }
 
 GpuAdapterInfo probe_primary_gpu() {
@@ -256,10 +314,14 @@ GpuAdapterInfo probe_primary_gpu() {
 
             VkInstance inst = nullptr;
             if (fnCreateInstance(&ci, nullptr, &inst) == 0 && inst != nullptr) {
+                // Hybrid AMD + NVIDIA laptops answer even the count query with VK_INCOMPLETE (5): it still
+                // carries the count, and taking it as "no Vulkan" stopped setup at 1 % (#205, #161).
+                auto listed = [](VkResult r) { return r == 0 || r == 5; };
                 uint32_t devCount = 0;
-                if (fnEnumPhys(inst, &devCount, nullptr) == 0 && devCount > 0) {
+                if (listed(fnEnumPhys(inst, &devCount, nullptr)) && devCount > 0) {
                     std::vector<VkPhysicalDevice> devs(devCount);
-                    if (fnEnumPhys(inst, &devCount, devs.data()) == 0) {
+                    if (listed(fnEnumPhys(inst, &devCount, devs.data())) && devCount > 0) {
+                        devs.resize(devCount);
                         VkPhysicalDevice chosen = devs[0];
                         VkPhysicalDeviceProperties chosenProps{};
                         for (auto d : devs) {

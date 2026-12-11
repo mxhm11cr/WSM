@@ -1,2 +1,9 @@
 *.sh text eol=lf
 *.plist text eol=lf
+*.ppm binary
+packaging/qemu/*.patch -text -whitespace
+
+# Preserve upstream license text, including original whitespace.
+LICENSES/third-party/** -whitespace
+
+packaging/patches/*.patch -text -whitespace

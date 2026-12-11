@@ -8,9 +8,10 @@ set -eu
 P=${1:?payload dir}
 log() { echo "wsm-setup: $*"; }
 
-# The Data volume: the APFS volume with the Data role on the internal disk.
-D=
-for v in /Volumes/*; do
+# The Data volume: the APFS volume with the Data role on the internal disk. WSM_DATA_VOLUME names
+# it outright when there are two systems on the disk (macOS 27 is prepared from inside 26).
+D=${WSM_DATA_VOLUME:-}
+[ -n "$D" ] || for v in /Volumes/*; do
     case "$v" in */Installer|*/RECOVERY|*/WSMPAYLOAD) continue ;; esac
     if diskutil info "$v" 2>/dev/null | grep -q "APFS Volume Role: *Data"; then D=$v; fi
     if [ -z "$D" ] && [ -d "$v - Data/private/var" ]; then D="$v - Data"; fi
@@ -66,20 +67,37 @@ BLD=$(defaults read "$SYS/System/Library/CoreServices/SystemVersion" ProductBuil
 # DidSee key Tahoe's Setup Assistant knows (grep -ao 'DidSee[A-Za-z0-9]*' on Setup Assistant.app),
 # plus the older ones, and no reason for the per-user mini setup to launch.
 SA="$H/Library/Preferences/com.apple.SetupAssistant.plist"
-for k in DidSeeAccessibility DidSeeActivationLock DidSeeAppStore DidSeeAppearance DidSeeAppearanceSetup DidSeeApplePaySetup \
-         DidSeeAutoUpdatePrompt DidSeeCloudSetup DidSeeLockdownMode DidSeePrivacy DidSeeScreenTime DidSeeSiriSetup \
-         DidSeeSyncSetup DidSeeSyncSetup2 DidSeeTermsOfAddress DidSeeTouchIDSetup DidSeeiCloudLoginForStorageServices \
-         DidSeeTrueTone DidSeeIntelligence DidSeeAvatarSetup DidSeeWallpaper; do
+for k in DidSeeAccessibility DidSeeActivationLock DidSeeAgeRange DidSeeAnalytics DidSeeAppStore DidSeeAppearance \
+         DidSeeAppearanceSetup DidSeeApplePaySetup DidSeeAutoUpdatePrompt DidSeeCloudSetup DidSeeCrashReporter \
+         DidSeeDiagnostics DidSeeDiskEncryption DidSeeFileVault DidSeeLockdownMode DidSeePrivacy DidSeeSafety \
+         DidSeeScreenTime DidSeeSiriSetup DidSeeSyncSetup DidSeeSyncSetup2 DidSeeTermsOfAddress DidSeeTouchIDSetup \
+         DidSeeiCloudLoginForStorageServices DidSeeTrueTone DidSeeIntelligence DidSeeAvatarSetup DidSeeWallpaper; do
     defaults write "$SA" "$k" -bool true
 done
 [ -n "$VER" ] && defaults write "$SA" DidSeeNewFeaturesProductVersion -string "$VER"
-defaults write "$SA" LastSeenCloudProductVersion -string 99
-defaults write "$SA" LastSeenBuddyBuildVersion -string 99Z999
+# The installed version exactly: MiniBuddy (Setup Assistant -MiniBuddyYes) launches when these
+# differ from the running system, and a fake "newer" 99Z999 differs too (it came up later and
+# WSM hid every app window behind its setup guard).
+defaults write "$SA" LastSeenCloudProductVersion -string "${VER:-99}"
+defaults write "$SA" LastSeenSyncProductVersion -string "${VER:-99}"
+defaults write "$SA" LastSeenDiagnosticsProductVersion -string "${VER:-99}"
+defaults write "$SA" LastSeenSiriProductVersion -string "${VER:-99}"
+defaults write "$SA" LastSeenBuddyBuildVersion -string "${BLD:-99Z999}"
 defaults write "$SA" GestureMovieSeen none
 defaults write "$SA" MiniBuddyLaunchReason -int 0
 defaults write "$SA" MiniBuddyLaunchedPostMigration -bool true
 defaults write "$SA" MiniBuddyShouldLaunchToResumeSetup -bool false
 defaults write "$SA" SkipFirstLoginOptimization -bool true
+# Opt out of macOS Analytics so MiniBuddy does not prompt to share diagnostics on Tahoe.
+DIAG_DIR="$D/Library/Application Support/CrashReporter"
+mkdir -p "$DIAG_DIR"
+DIAG="$DIAG_DIR/DiagnosticMessagesHistory.plist"
+defaults write "$DIAG" AutoSubmit -bool false
+defaults write "$DIAG" AutoSubmitVersion -int 4
+defaults write "$DIAG" ThirdPartyDataSubmit -bool false
+defaults write "$DIAG" ThirdPartyDataSubmitVersion -int 4
+defaults write "$DIAG" SeedOptOut -bool true
+chmod 644 "$DIAG" 2>/dev/null || true
 # Apple's license ("Terms and Conditions", then "welcome / Get Started"): Setup Assistant shows it
 # while the installer's cookie exists ("Showing terms because cookie exists"); Agree deletes the
 # cookie and records the first-run tasks as done. The user accepted the license with WSM's
@@ -96,6 +114,35 @@ defaults write "$GSA" PostMacBuddyCleanupCompleted -bool true
 [ -n "$VER" ] && defaults write "$GSA" LastPreLoginTasksPerformedVersion -string "$VER"
 [ -n "$BLD" ] && defaults write "$GSA" LastPreLoginTasksPerformedBuild -string "$BLD"
 log "setup assistant skipped (license agreed${VER:+, macOS $VER $BLD})"
+# MDM-style skip keys, as a device-management server would set them, so Setup Assistant has
+# nothing left to show even if it starts once more (it came back on some Tahoe first boots):
+#  - no device-enrollment record: no Remote Management screen and no network wait for one,
+#  - SkipSetupItems for every pane, system-wide and for WSM's user.
+CP="$D/private/var/db/ConfigurationProfiles/Settings"
+mkdir -p "$CP"
+touch "$CP/.cloudConfigProfileInstalled" "$CP/.cloudConfigRecordNotFound"
+rm -f "$CP/.cloudConfigHasActivationRecord" "$CP/.cloudConfigRecordFound"
+SKIP="Accessibility Appearance AppleID AppStore Biometric Diagnostics DisplayTone FileVault iCloudDiagnostics \
+iCloudStorage Intelligence Keyboard Location Lockdown OSShowcase Payment Privacy Region Restore \
+ScreenSaver ScreenTime Siri SoftwareUpdate TermsOfAddress TOS TouchIDSetup UnlockWithWatch Wallpaper \
+Welcome AdditionalPrivacySettings Safety TapToSetup EnableLockdownMode Registration"
+MP="$D/Library/Managed Preferences"
+for plist in "$MP/com.apple.SetupAssistant.managed.plist" "$MP/$U/com.apple.SetupAssistant.managed.plist"; do
+    mkdir -p "$(dirname "$plist")"
+    rm -f "$plist"
+    defaults write "$plist" SkipSetupItems -array $SKIP
+    defaults write "$plist" SkipCloudSetup -bool true
+    defaults write "$plist" SkipiCloudStorageSetup -bool true
+    defaults write "$plist" SkipPrivacySetup -bool true
+    defaults write "$plist" SkipSiriSetup -bool true
+    defaults write "$plist" SkipTrueTone -bool true
+    defaults write "$plist" SkipScreenTime -bool true
+    defaults write "$plist" SkipTouchIDSetup -bool true
+    defaults write "$plist" SkipFirstLoginOptimization -bool true
+    chmod 644 "$plist"
+done
+touch "$H/.skipbuddy"
+log "setup assistant skip keys written"
 
 # 3. Automatic login (kcpassword holds the password, obfuscated as macOS expects).
 cp "$P/kcpassword" "$D/private/etc/kcpassword" 2>/dev/null || cp "$P/kcpassword" "$D/private/var/db/kcpassword"
@@ -121,23 +168,43 @@ for svc in com.apple.photoanalysisd com.apple.mediaanalysisd com.apple.photolibr
            com.apple.intelligenceplatformd com.apple.generativeexperiencesd com.apple.spotlightknowledged; do
     defaults write "$D/private/var/db/com.apple.xpc.launchd/disabled.$UID_.plist" "$svc" -bool true
 done
-for svc in com.apple.backupd-helper com.apple.backupd com.apple.mds com.apple.metadata.mds.spindump \
+# Keep com.apple.mds enabled (as wsm-trim.sh does): disabling mds before first login deadlocks
+# SettingsUAUPlugin/IndexSettings inside UserAccountUpdater and blocks Finder from starting.
+for svc in com.apple.backupd-helper com.apple.backupd com.apple.metadata.mds.spindump \
            com.apple.softwareupdated com.apple.mobile.softwareupdated com.apple.analyticsd \
            com.apple.ReportCrash.Root com.apple.diagnosticd.osactivity; do
     defaults write "$OVR" "$svc" -bool true
 done
 defaults write "$D/Library/Preferences/com.apple.SoftwareUpdate" AutomaticCheckEnabled -bool false
 defaults write "$D/Library/Preferences/com.apple.SoftwareUpdate" AutomaticDownload -bool false
+# "Install macOS updates" on, while checks and downloads stay off: nothing is ever downloaded,
+# so nothing installs. With it off, Tahoe's MiniBuddy ran its "Update Mac Automatically" upsell
+# (MBTargetUserAutoUpdateEnrollmentUpsell) at every login, covering the session.
+defaults write "$D/Library/Preferences/com.apple.SoftwareUpdate" AutomaticallyInstallMacOSUpdates -bool true
 defaults write "$D/Library/Preferences/com.apple.TimeMachine" AutoBackup -bool false
 defaults write "$D/Library/Preferences/com.apple.TimeMachine" DoNotOfferNewDisksForBackup -bool true
 defaults write "$H/Library/Preferences/com.apple.screensaver" idleTime -int 0
 defaults write "$D/Library/Preferences/com.apple.PowerManagement" "AC Power" -dict "Display Sleep Timer" -int 0 "System Sleep Timer" -int 0 "Disk Sleep Timer" -int 0
 defaults write "$H/Library/Preferences/com.apple.dock" autohide -bool true
+defaults write "$H/Library/Preferences/com.apple.dock" autohide-delay -float 86400
+defaults write "$H/Library/Preferences/com.apple.dock" autohide-time-modifier -float 0
+defaults write "$H/Library/Preferences/com.apple.dock" no-bouncing -bool true
 defaults write "$H/Library/Preferences/com.apple.dock" launchanim -bool false
-defaults write "$H/Library/Preferences/com.apple.universalaccess" reduceMotion -bool true
+# Motion on (fluid in-app and web animations at ~60 fps); transparency stays reduced (GPU work).
+defaults write "$H/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false
 defaults write "$H/Library/Preferences/com.apple.universalaccess" reduceTransparency -bool true
 defaults write "$H/Library/Preferences/NSGlobalDomain" NSAutomaticWindowAnimationsEnabled -bool false
 defaults write "$H/Library/Preferences/com.apple.loginwindow" TALLogoutSavesState -bool false
+# Record the current macOS build/version for UserAccountUpdater so loginwindow launches Dock and
+# Finder directly instead of stalling on first-login UserAccountUpdater/IndexSettings plugins.
+if [ -n "$VER" ] && [ -n "$BLD" ]; then
+    defaults write "$H/Library/Preferences/com.apple.loginwindow" BuildVersionStampAsString -string "$BLD"
+    defaults write "$H/Library/Preferences/com.apple.loginwindow" SystemVersionStampAsString -string "$VER"
+    defaults write "$H/Library/Preferences/com.apple.loginwindow" lastUpdatedBuildVersion -string "$BLD"
+    defaults write "$H/Library/Preferences/com.apple.loginwindow" lastUpdatedSystemVersion -string "$VER"
+    defaults write "$H/Library/Preferences/com.apple.UserAccountUpdater" lastUpdatedBuildVersion -string "$BLD"
+    defaults write "$H/Library/Preferences/com.apple.UserAccountUpdater" lastUpdatedSystemVersion -string "$VER"
+fi
 touch "$H/.hushlogin"
 # Spotlight indexing off for the system volume (index lives on Data).
 touch "$D/.metadata_never_index" 2>/dev/null || true

@@ -29,7 +29,10 @@ public:
         if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
         wsa_started_ = true;
 
-        sock_ = socket(AF_UNIX, SOCK_STREAM, 0);
+        // SSH children inherit handles while these connections are open. An inherited socket
+        // keeps QEMU's single-client monitor occupied even after this process closes it.
+        sock_ = WSASocketW(AF_UNIX, SOCK_STREAM, 0, nullptr, 0,
+                          WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
         if (sock_ == INVALID_SOCKET) {
             close();
             return false;
@@ -206,19 +209,35 @@ bool QmpUnixClient::capture_screendump_ppm(const std::string& out_ppm_path, std:
 }
 
 bool QmpUnixClient::send_mouse_click(int32_t abs_x_32k, int32_t abs_y_32k, const std::string& button) const {
+    QmpUnixConn conn;
+    if (!conn.open(socket_path_, 2000)) return false;
     std::string resp;
-    std::ostringstream move_cmd;
+    // Nudge slightly before landing on the target so macOS WindowServer always sees a fresh
+    // mouseMoved / hover event even when retrying a click at the exact same coordinates.
+    const int32_t pre_x = abs_x_32k >= 64 ? abs_x_32k - 64 : abs_x_32k + 64;
+    std::ostringstream pre_cmd, move_cmd;
+    pre_cmd << "{\"execute\":\"input-send-event\",\"arguments\":{\"device\":\"gfx\",\"head\":0,\"events\":["
+            << "{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":" << pre_x << "}},"
+            << "{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":" << abs_y_32k << "}}"
+            << "]}}";
+    conn.command(pre_cmd.str(), resp);
+    Sleep(30);
     move_cmd << "{\"execute\":\"input-send-event\",\"arguments\":{\"device\":\"gfx\",\"head\":0,\"events\":["
              << "{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":" << abs_x_32k << "}},"
              << "{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":" << abs_y_32k << "}}"
              << "]}}";
-    if (!execute(move_cmd.str(), resp, 1500)) return false;
+    if (!conn.command(move_cmd.str(), resp)) return false;
+    // Give QEMU usb-tablet (10 ms HID poll) and macOS WindowServer time to settle pointer focus
+    // before pressing the button, and hold long enough not to be dropped under first-login load.
+    Sleep(80);
 
     std::string down = "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":true,\"button\":\"" + button + "\"}}]}}";
     std::string up   = "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":false,\"button\":\"" + button + "\"}}]}}";
-    execute(down, resp, 1500);
-    Sleep(40);
-    return execute(up, resp, 1500);
+    if (!conn.command(down, resp)) return false;
+    Sleep(80);
+    if (conn.command(up, resp)) return true;
+    conn.command(up, resp); // best effort: avoid stuck mouse button
+    return false;
 }
 
 bool QmpUnixClient::send_key_qcode(const std::string& qcode) const {
@@ -249,6 +268,16 @@ bool QmpUnixClient::send_key_combo(const std::vector<std::string>& qcodes, uint3
 
 bool QmpUnixClient::type_ascii_text(const std::string& text, uint32_t hold_ms, uint32_t gap_ms) const {
     if (text.empty()) return true;
+    // Sleep() rounds up to the 15.6 ms system tick (a 20 ms hold took 31 ms, a 45 ms gap 47 ms:
+    // ~80 ms a character, minutes for a setup script). A high-resolution timer waits what was
+    // asked, so the pacing below can sit just above usb-kbd's 10 ms poll interval.
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    struct TimerGuard { HANDLE h; ~TimerGuard() { if (h) CloseHandle(h); } } timer_guard{timer};
+    auto Sleep = [timer](DWORD ms) {
+        LARGE_INTEGER due{}; due.QuadPart = -static_cast<LONGLONG>(ms) * 10000;
+        if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, ms + 50);
+        else ::Sleep(ms);
+    };
     QmpUnixConn conn;
     if (!conn.open(socket_path_, 2000)) return false;
 
@@ -406,7 +435,8 @@ bool QmpSession::read_line_locked(std::string& line) {
 bool QmpSession::connect_locked(uint32_t timeout_ms) {
     if (sock_ != ~static_cast<uintptr_t>(0)) return true;
     if (own_.empty() || qmp_now_ms() < retry_after_ms_) return false;
-    SOCKET s = socket(AF_UNIX, SOCK_STREAM, 0);
+    SOCKET s = WSASocketW(AF_UNIX, SOCK_STREAM, 0, nullptr, 0,
+                         WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (s == INVALID_SOCKET) return false;
     SOCKADDR_UN addr{};
     addr.sun_family = AF_UNIX;

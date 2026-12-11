@@ -67,3 +67,17 @@ runtime/config/share-token
 runtime/config/share-off
 runtime/config/hidden-apps.txt
 runtime/config/setup-running
+
+# Secrets, local tooling and AI working notes: never part of a release
+.env
+.env.*
+.claude/
+docs/HANDOFF*.md
+
+# More per-machine runtime state written by wsmd
+runtime/config/reims-ctl/
+runtime/config/update-checked
+runtime/config/auto-update
+runtime/config/ui-scale
+runtime/config/idle-shutdown
+runtime/config/installer-path.txt

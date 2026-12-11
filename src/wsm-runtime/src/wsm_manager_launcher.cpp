@@ -32,7 +32,7 @@ ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
 std::atomic<bool> g_password_busy{false};
 constexpr UINT kPasswordResult = WM_APP + 42;
-struct PasswordResult { bool ok; std::string error; };
+struct PasswordResult { bool ok; std::string error; bool get = false; };
 
 std::wstring utf8_to_wide(const std::string& s) {
     if (s.empty()) return {};
@@ -80,6 +80,30 @@ bool is_wsmd_listening() {
     return ok;
 }
 
+// Wakes (resumes or boots) the macOS runtime through wsmd, so a password change never fails only
+// because the runtime was paused while idle. Waits for wsmd's answer, at most ~3 minutes.
+void wake_runtime() {
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s != INVALID_SOCKET) {
+        DWORD timeout = 180000;
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(17421);
+        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        if (connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+            const char req[] = "POST /api/vm/start HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            send(s, req, static_cast<int>(sizeof(req) - 1), 0);
+            char buf[512];
+            while (recv(s, buf, sizeof(buf), 0) > 0) {}
+        }
+        closesocket(s);
+    }
+    WSACleanup();
+}
+
 std::wstring exe_dir() {
     wchar_t buf[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
@@ -108,7 +132,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case kPasswordResult: {
             auto* result = reinterpret_cast<PasswordResult*>(lParam);
             g_password_busy = false;
-            if (result) { send_password_result(L"set", result->ok, result->error); delete result; }
+            if (result) { send_password_result(result->get ? L"get" : L"set", result->ok, result->error); delete result; }
             return 0;
         }
         case WM_SIZE:
@@ -229,6 +253,27 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                                 send_password_result(L"capabilities", true, "");
                                                 return S_OK;
                                             }
+                                            if (message == L"runtime-password:get" &&
+                                                wsm::runtime::runtime_password_pending(wsm::core::resolve_wsm_root())) {
+                                                // An earlier change was interrupted: ask macOS which password it
+                                                // accepts before showing one (off the UI thread; needs SSH).
+                                                if (g_password_busy.exchange(true)) { send_password_result(L"get", false, "A password change is in progress."); return S_OK; }
+                                                const std::string root = wsm::core::resolve_wsm_root();
+                                                std::thread([hwnd, root] {
+                                                    auto* result = new PasswordResult{};
+                                                    result->get = true;
+                                                    wake_runtime();
+                                                    std::string error, password;
+                                                    if (wsm::runtime::reconcile_runtime_password(root, error) &&
+                                                        wsm::runtime::read_runtime_password(root, password, error)) {
+                                                        result->ok = true; result->error = password;
+                                                    } else {
+                                                        result->ok = false; result->error = error;
+                                                    }
+                                                    if (!PostMessageW(hwnd, kPasswordResult, 0, reinterpret_cast<LPARAM>(result))) delete result;
+                                                }).detach();
+                                                return S_OK;
+                                            }
                                             if (message == L"runtime-password:get") {
                                                 std::string password, error;
                                                 bool ok = !g_password_busy && wsm::runtime::read_runtime_password(wsm::core::resolve_wsm_root(), password, error);
@@ -249,6 +294,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                                 std::thread([hwnd, root, password] {
                                                     auto* result = new PasswordResult{};
                                                     try {
+                                                        wake_runtime();
                                                         result->ok = wsm::runtime::change_runtime_password(root, password, result->error);
                                                     } catch (...) {
                                                         result->ok = false;

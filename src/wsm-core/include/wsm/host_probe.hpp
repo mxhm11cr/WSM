@@ -13,6 +13,8 @@ struct WhpxCapabilities {
     uint64_t extended_vm_exits_mask = 0;
     uint32_t processor_vendor = 0;
     std::string error_detail;
+    // Which check failed: "dll", "hypervisor", "partition" or "" (ready).
+    std::string failed_step;
 };
 
 struct GpuAdapterInfo {
@@ -42,6 +44,13 @@ struct HostSystemReport {
 };
 
 WhpxCapabilities probe_whpx(bool verify_partition_lifecycle = true);
+// Windows on an arm64 CPU (WSM's x64 programs run there under Windows' x64 emulation).
+bool host_is_arm64();
+// Whether the macOS runtime runs emulated by QEMU's TCG rather than on WHPX: on arm64 PCs, whose
+// hypervisor runs no x86-64 guest, or where REIMS_ACCEL=tcg asks for it. Several times slower.
+bool runtime_emulated();
+// What to tell the user when probe_whpx says WHPX can't run a VM ("" when it can).
+std::string whpx_unavailable_message(const WhpxCapabilities& caps);
 GpuAdapterInfo probe_primary_gpu();
 HostSystemReport probe_host_system(const std::string& wsm_root = wsm::core::resolve_wsm_root() + "");
 std::string host_report_to_json(const HostSystemReport& r);

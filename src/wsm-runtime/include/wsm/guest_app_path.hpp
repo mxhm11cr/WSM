@@ -6,7 +6,8 @@ namespace wsm::runtime {
 // App Store apps are already installed in one of these locations. Treat the path as UTF-8;
 // do not interpret it as a Windows filesystem path.
 inline bool is_guest_app_path(const std::string& path) {
-    if (path.rfind("/Applications/", 0) != 0 && path.rfind("/System/Applications/", 0) != 0) return false;
+    if (path.rfind("/Applications/", 0) != 0 && path.rfind("/System/Applications/", 0) != 0 &&
+        path != "/System/Library/CoreServices/Finder.app") return false;
     if (path.size() < 5 || path.compare(path.size() - 4, 4, ".app") != 0) return false;
     for (unsigned char c : path) if (c < 32 || c == 127) return false;
     size_t begin = 1;

@@ -56,13 +56,62 @@ std::vector<std::string> split(const std::string& s, char d) {
     return out;
 }
 
-int run_hidden(const std::string& cmdline, DWORD timeout_ms) {
-    STARTUPINFOA si{}; si.cb = sizeof(si);
+// Paths arrive as UTF-8 (HTTP body from the manager, Explorer handler, file picker). The narrow
+// std::filesystem / CreateProcessA APIs read them in the ANSI code page instead, so any non-ASCII
+// character (a Chinese, Cyrillic or accented folder name) made a present file "not found" (#123).
+std::wstring widen(const std::string& s, UINT cp) {
+    if (s.empty()) return {};
+    const DWORD flags = cp == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+    int n = MultiByteToWideChar(cp, flags, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(cp, flags, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+std::string narrow_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n > 0 ? n : 0), '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// The file as Windows knows it: UTF-8 first, then the ANSI code page (older callers).
+fs::path resolve_local(const std::string& utf8) {
+    std::error_code ec;
+    fs::path p(widen(utf8, CP_UTF8));
+    if (!p.empty() && fs::exists(p, ec)) return p;
+    fs::path a(widen(utf8, CP_ACP));
+    if (!a.empty() && fs::exists(a, ec)) return a;
+    return p.empty() ? a : p;
+}
+
+// Last path component of a UTF-8 path, without converting through the ANSI code page.
+std::string utf8_filename(const std::string& path) {
+    std::string p = path;
+    while (!p.empty() && (p.back() == '\\' || p.back() == '/')) p.pop_back();
+    const auto cut = p.find_last_of("\\/");
+    return cut == std::string::npos ? p : p.substr(cut + 1);
+}
+
+std::string utf8_stem(const std::string& path) {
+    std::string n = utf8_filename(path);
+    const auto dot = n.find_last_of('.');
+    return dot == std::string::npos || dot == 0 ? n : n.substr(0, dot);
+}
+
+bool ascii_only(const std::wstring& w) {
+    for (wchar_t c : w) if (c > 126 || c < 32) return false;
+    return true;
+}
+
+int run_hidden_w(std::wstring cmdline, DWORD timeout_ms) {
+    STARTUPINFOW si{}; si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
-    std::string cl = cmdline;
-    if (!CreateProcessA(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return -1;
-    WaitForSingleObject(pi.hProcess, timeout_ms);
+    if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return -1;
+    if (WaitForSingleObject(pi.hProcess, timeout_ms) != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 255);
     DWORD code = 255;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
@@ -110,7 +159,7 @@ uint64_t AppInstaller::start(const std::string& raw, bool open_after) {
         st_ = InstallStatus{};
         st_.job = job;
         st_.running = true;
-        st_.file = fs::path(path).filename().string();
+        st_.file = utf8_filename(path);
         st_.stage = "Getting ready";
         st_.opens = open_after;
     }
@@ -171,7 +220,11 @@ void AppInstaller::fail(const std::string& error) {
 void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin) {
     struct Release { std::atomic<bool>& b; ~Release() { b.store(false); } } release{busy_};
     std::error_code ec;
-    if (!builtin && (path.empty() || !fs::exists(path, ec))) { fail("That file couldn't be found. It may have been moved."); return; }
+    fs::path source;
+    if (!builtin) {
+        source = path.empty() ? fs::path() : resolve_local(path);
+        if (source.empty() || !fs::exists(source, ec)) { fail("That file couldn't be found. It may have been moved."); return; }
+    }
 
     // 1. Runtime awake and reachable.
     set(5, "Starting the macOS runtime");
@@ -202,22 +255,40 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
         install_cmd = "printf %s " + guest_command_base64(command) + " | base64 -D | zsh";
     } else {
     // 2. Copy in. A folder (.app on Windows) is packed first; it can't be copied as one file.
-    set(20, "Copying " + fs::path(path).filename().string());
-    std::string local = path, remote_name;
-    std::string tmp_pack;
-    if (fs::is_directory(path, ec)) {
-        fs::path p(path);
-        tmp_pack = root_ + "\\cache\\tmp\\wsm-pack-" + std::to_string(GetTickCount64()) + ".tar";
-        std::string cmd = "C:\\Windows\\System32\\tar.exe -cf \"" + tmp_pack + "\" -C \"" + p.parent_path().string() +
-                          "\" \"" + p.filename().string() + "\"";
-        if (run_hidden(cmd, 10 * 60 * 1000) != 0) { fail("The app folder couldn't be packed for copying."); return; }
-        local = tmp_pack;
-        remote_name = safe_remote_name(p.filename().string()) + ".tar";
+    const std::string display_name = utf8_filename(path);
+    set(20, "Copying " + display_name);
+    std::string local, remote_name;
+    std::string tmp_pack;     // removed after the copy
+    const std::wstring staging_dir = widen(root_, CP_ACP) + L"\\cache\\tmp\\wsm-import";
+    fs::create_directories(staging_dir, ec);
+    if (fs::is_directory(source, ec)) {
+        // tar runs with the wide command line, so the source folder may have any name.
+        const std::wstring pack = staging_dir + L"\\wsm-pack-" + std::to_wstring(GetTickCount64()) + L".tar";
+        std::wstring cmd = L"C:\\Windows\\System32\\tar.exe -cf \"" + pack + L"\" -C \"" +
+                           source.parent_path().wstring() + L"\" \"" + source.filename().wstring() + L"\"";
+        if (run_hidden_w(cmd, 10 * 60 * 1000) != 0) { fail("The app folder couldn't be packed for copying."); return; }
+        tmp_pack = narrow_utf8(pack);
+        local = fs::path(pack).string();
+        remote_name = safe_remote_name(display_name) + ".tar";
+    } else if (ascii_only(source.wstring())) {
+        local = source.string();
+        remote_name = safe_remote_name(display_name);
     } else {
-        remote_name = safe_remote_name(fs::path(path).filename().string());
+        // scp gets an ANSI command line: hand it an ASCII name for the same file. A hard link
+        // costs nothing on the same volume; elsewhere the file is copied once.
+        const std::wstring ext = source.extension().wstring();
+        const std::wstring staged = staging_dir + L"\\import-" + std::to_wstring(GetTickCount64()) +
+                                    (ascii_only(ext) ? ext : std::wstring());
+        if (!CreateHardLinkW(staged.c_str(), source.c_str(), nullptr) &&
+            !CopyFileExW(source.c_str(), staged.c_str(), nullptr, nullptr, nullptr, 0)) {
+            fail("The file couldn't be prepared for copying. Check that there is free space on the WSM drive."); return;
+        }
+        tmp_pack = narrow_utf8(staged);
+        local = fs::path(staged).string();
+        remote_name = safe_remote_name(display_name);
     }
     bool copied = streamer_.copy_to_guest(local, inbox + "/" + remote_name);
-    if (!tmp_pack.empty()) fs::remove(tmp_pack, ec);
+    if (!tmp_pack.empty()) fs::remove(fs::path(widen(tmp_pack, CP_UTF8)), ec);
     if (!copied) { fail("The file couldn't be copied into the macOS runtime."); return; }
 
     // 3. Install inside macOS.
@@ -230,7 +301,7 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
     std::string last_error;
     int rc = streamer_.guest_exec(
         install_cmd,
-        nullptr, 30 * 60 * 1000,
+        nullptr, 120 * 60 * 1000,   // Xcode: unpacking a .xip and its first-launch setup
         [&](const std::string& line) {
             if (line.rfind("STAGE ", 0) == 0) set(60, line.substr(6));
             else if (line.rfind("ERROR ", 0) == 0) last_error = line.substr(6);
@@ -242,7 +313,7 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
     if (rc != 0 || found.empty()) {
         std::string why = last_error.empty() ? "the installer stopped unexpectedly" : last_error;
         fail(std::string(builtin ? "Couldn't add " : "Couldn't install ") +
-             (builtin ? guest_app_name(path) : fs::path(path).stem().string()) + ": " + why + ".");
+             (builtin ? guest_app_name(path) : utf8_stem(path)) + ": " + why + ".");
         return;
     }
 

@@ -34,9 +34,14 @@ struct ProvSnapshot {
 struct ProvPlan {
     bool reuse_installer = false;
     bool whpx_ready = false;
+    std::string whpx_problem;                // what to tell the user when !whpx_ready
+    bool emulated = false;                   // arm64 PC (or REIMS_ACCEL=tcg): macOS runs emulated, slower
     std::string installer_path, macos_name = "macOS Tahoe";
     uint64_t download_bytes = 0, disk_needed_bytes = 0, free_bytes = 0;
     std::string drive;
+    std::string drive_kind;                  // "nvme", "ssd", "hdd", "usb" or "" (unknown)
+    std::string fast_drive, fast_drive_kind;  // a faster drive with room for setup, if the chosen one is slow
+    uint64_t fast_drive_free = 0;
     int minutes = 45;
 };
 
@@ -60,7 +65,7 @@ private:
     void set(ProvState s, double pct, const std::string& title, const std::string& detail = {});
     void fail(const std::string& why);
     bool step_create_runtime();
-    bool step_boot_recovery();
+    bool step_boot_recovery(bool* setup_detected = nullptr);
     bool step_install();
     bool step_wait_first_boot();
     bool step_first_boot_setup();   // user, SSH, auto-login, sudo: from the disk's own Recovery
@@ -75,24 +80,42 @@ private:
         ~SetupLock();
         std::string path_;
     };
-    bool ssh_ok(uint32_t timeout_ms) const;
-    bool click_blue_button();       // Apple's first-run "Get Started"/"Continue", if on screen
+    bool ssh_ok(uint32_t timeout_ms, bool require_desktop = true) const;
+    bool ssh_signin_status(uint32_t timeout_ms, std::string& summary) const;
+    bool request_guest_restart() const;
+    bool skip_setup_assistant_via_ssh() const;
+    void apply_install_io_profile();
+    bool wait_for_first_sign_in();
+    bool click_blue_button(int* clicked_step = nullptr); // Apple's first-run "Get Started"/"Continue", if on screen
 
     // helpers
     int reims(const std::string& args, std::string* out = nullptr) const;
     bool vm_running() const;
+    uint64_t runtime_free_bytes() const;
+    bool out_of_space(uint64_t reserve_bytes);
+    bool recover_paused_setup_vm();
     bool screen_dump(std::vector<uint8_t>& rgb, int& w, int& h) const;
     double screen_fraction_nonblack() const;
     bool open_recovery_terminal();
     bool terminal_visible() const;                // Terminal's window is on the guest screen
-    bool guest_shell(const std::string& cmd);     // types into Recovery Terminal
+    bool guest_shell(const std::string& cmd, const std::string& failure_log = {}); // types into Recovery Terminal
     bool wait_for_marker(const std::string& marker_file, int timeout_s, const std::function<void(int)>& tick);
     uint64_t disk_bytes() const;
+public:
+    const std::string& vm_dir() const { return vm_dir_; }
     void log(const std::string& line) const;
+private:
 
     std::string root_, vm_dir_, reims_ctl_, qemu_img_, share_dir_;
     std::string vm_ = "wsm-default";
     int ssh_port_ = 2222;
+    int setup_crash_restarts_ = 0;
+    // How many times longer setup's waits are: 4 where the runtime is emulated (arm64 PCs, TCG),
+    // which boots and installs macOS several times slower than WHPX; 1 otherwise.
+    int slow_ = 1;
+    // How many times slower Recovery Terminal typing is paced: raised when a typed command
+    // arrived garbled (keystrokes lost to a guest that polled the keyboard late, #170).
+    int type_pace_ = 1;
     mutable std::mutex mu_;
     mutable ProvSnapshot snap_;
     std::atomic<bool> running_{false};

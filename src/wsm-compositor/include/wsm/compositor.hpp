@@ -34,6 +34,16 @@ struct InputCallbacks {
     // HTCAPTION for empty title bar (native drag) or HTMINBUTTON for the guest's minimize
     // button; 0 sends the point to the guest as normal input.
     std::function<int(uint64_t window_id, int x, int y)> hit_caption;
+    // Files dropped from File Explorer onto an app window (full Windows paths, UTF-16).
+    std::function<void(uint64_t window_id, const std::vector<std::wstring>& paths)> on_files_dropped;
+    // The user drags an edge of an app window (Windows' size loop). phase 0 = start, 1 = moved,
+    // 2 = released; edge = WMSZ_* (left, right, bottom and the bottom corners); x/y/w/h = the
+    // window's new rectangle in runtime points (Windows pixels / UI scale). The runtime resizes
+    // its window to match; the Windows window follows its geometry once the drag ends.
+    std::function<void(uint64_t window_id, int phase, int edge, int x, int y, int w, int h)> on_resize;
+    // Keyboard focus left the app windows for a Windows window (Start menu, Alt+Tab, Win+Shift+S
+    // ...). Keys and buttons still held go up there, so the runtime never sees them released.
+    std::function<void(uint64_t window_id)> on_focus_lost;
 };
 
 // Translates a Windows VK code to a macOS Carbon/CGKeyCode virtual keycode
@@ -76,8 +86,27 @@ public:
     std::vector<WindowSummary> list_windows() const;
 
     // Groups the window on the taskbar with its app's shortcut (AppUserModelID) and sets its icon.
+    // With `relaunch_command` and `display_name`, the window also carries the relaunch properties:
+    // the taskbar then takes the button's icon from `icon_path` (Windows 11 showed a blank page
+    // for an AppUserModelID no shortcut registers, a built-in app's), and pins it as that command.
     bool set_window_identity(uint64_t window_id, const std::string& app_user_model_id,
-                             const std::string& icon_path);
+                             const std::string& icon_path, const std::string& relaunch_command = {},
+                             const std::string& display_name = {});
+
+    // Size of macOS windows on Windows: runtime points x scale = Windows pixels (1.0 to 3.0).
+    // Without it a 150 % / 200 % Windows display showed Mac apps at their 100 % size, with text
+    // far smaller than every Windows app. Windows follow on their next geometry update.
+    void set_ui_scale(float scale);
+    float ui_scale() const;
+    // Frame pixels per runtime point (2 on a HiDPI runtime screen). Frames are drawn at their
+    // own size, never stretched to the window: a window partly outside the runtime's screen
+    // only has that part's pixels, and stretching them over the whole window squashed it.
+    void set_frame_density(float pixels_per_point);
+    // The window's rectangle on the Windows desktop (pixels) as it is now, wherever the user
+    // dragged it; false if there is no such window.
+    bool window_screen_rect(uint64_t window_id, int& left, int& top, int& right, int& bottom) const;
+    // Puts an app window into Windows fullscreen or takes it out (as its green button does).
+    void set_fullscreen(uint64_t window_id, bool on);
 
 private:
     struct Impl;

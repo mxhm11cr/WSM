@@ -30,7 +30,7 @@ public:
     bool send_mouse_click(int32_t abs_x_32k, int32_t abs_y_32k, const std::string& button = "left") const;
     bool send_key_qcode(const std::string& qcode) const;
     bool send_key_combo(const std::vector<std::string>& qcodes, uint32_t hold_ms = 30) const;
-    bool type_ascii_text(const std::string& text, uint32_t hold_ms = 20, uint32_t gap_ms = 45) const;
+    bool type_ascii_text(const std::string& text, uint32_t hold_ms = 12, uint32_t gap_ms = 12) const;
 
 private:
     std::string socket_path_;

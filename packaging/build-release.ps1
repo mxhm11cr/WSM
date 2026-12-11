@@ -13,10 +13,11 @@
 #   runtime\reims-ctl\qemu\current\   QEMU with reims-vgpu, x86-64 only, debug info stripped
 #   runtime\reims-ctl\prebuilt\       the GPU option ROM and macOS GPU kexts
 #   licenses\
-param([string]$Version = "0.2.0", [switch]$NoZip, [string]$BinDir = "")
+param([string]$Version = "0.2.0", [switch]$NoZip, [string]$BinDir = "", [string]$QemuDir = "")
 
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path -Parent $PSScriptRoot
+if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') { throw 'Invalid package version' }
 $stage = Join-Path $root "dist\WSM-$Version-win64"
 $zip   = Join-Path $root "dist\WSM-$Version-win64.zip"
 $strip = Join-Path $root "toolchains\msys64\clang64\bin\llvm-strip.exe"
@@ -32,7 +33,9 @@ function Copy-Dir($from, $to, [string[]]$excludeFiles = @(), [string[]]$excludeD
 }
 
 # Fresh stage every time: an old stage once picked up a WebView2 browser cache.
-if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+$distRoot = [IO.Path]::GetFullPath((Join-Path $root 'dist')) + [IO.Path]::DirectorySeparatorChar
+if (-not [IO.Path]::GetFullPath($stage).StartsWith($distRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Stage must remain inside dist' }
+if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\ui", "$stage\licenses" | Out-Null
 
 # 1. WSM itself.
@@ -42,7 +45,7 @@ foreach ($exe in 'wsm.exe', 'wsmd.exe', 'WsmManager.exe', 'wsmlaunch.exe') {
     Copy-Item $p "$stage\bin\" -Force
 }
 Copy-Dir (Join-Path $root 'src\wsm-manager') "$stage\ui"
-foreach ($d in 'agent', 'provision') {
+foreach ($d in 'agent', 'provision', 'macos27') {
     Copy-Dir (Join-Path $root "src\wsm-guest\$d") "$stage\src\wsm-guest\$d"
 }
 
@@ -54,25 +57,44 @@ Copy-Dir (Join-Path $root 'runtime\reims-ctl\prebuilt') "$stage\runtime\reims-ct
 # 3. QEMU, as a real folder (reims-ctl loads qemu\current\bin\qemu-system-x86_64.exe).
 #    Only what an x86-64 macOS guest uses: no firmware for other CPUs, no second (windowless)
 #    QEMU build, no developer tools.
-$qemu = (Get-Item (Join-Path $root 'runtime\reims-ctl\qemu\current')).FullName
+if (-not $QemuDir) { $QemuDir = Join-Path $root 'runtime\reims-ctl\qemu\current' }
+$qemu = (Get-Item -LiteralPath $QemuDir).FullName
 $t = (Get-Item $qemu).Target; if ($t) { $qemu = @($t)[0] }
 $otherCpus = @('edk2-aarch64-*', 'edk2-riscv64-*', 'edk2-loongarch64-*', 'hexagon*', 'hppa-firmware*', 'openbios-*',
                's390-ccw.img', 'slof.bin', 'skiboot.lid', 'u-boot*', 'palcode-clipper', 'opensbi-*', 'npcm*',
                'ast27x0_bootrom.bin', 'QEMU,*.bin', 'vof*.bin', 'pnv-pnor.bin', 'qemu_vga.ndrv', 'dtb')
 $devTools  = @('qemu-system-x86_64w.exe', 'qemu-io.exe', 'qemu-nbd.exe', 'qemu-storage-daemon.exe', 'qemu-edid.exe',
-               'elf2dmp.exe', '*.exe.debug-orig', '*.pdb')
+               'elf2dmp.exe', '*.exe.debug-orig', '*.pdb', '*.log', '*.jsonl')
 Copy-Dir $qemu "$stage\runtime\reims-ctl\qemu\current" ($otherCpus + $devTools) @('include')
+# These two files are required by the bundled x86-64 QEMU command line. A package
+# without them starts reims-ctl but fails before the guest is created (issue #38).
+foreach ($asset in 'share\kvmvapic.bin', 'share\efi-virtio.rom') {
+    $p = Join-Path "$stage\runtime\reims-ctl\qemu\current" $asset
+    if (-not (Test-Path $p -PathType Leaf)) { throw "missing required QEMU runtime asset in package: $asset" }
+}
+# The QEMU build must carry WSM's WHPX fixes (nested-virtualization fallback, startup IPIs for
+# the extra vCPUs). 0.2.5 was packaged from an older build without them and failed with
+# "WHPX: Failed to create a virtual processor" on some PCs (issue #138).
+$qexe = [System.IO.File]::ReadAllBytes("$stage\runtime\reims-ctl\qemu\current\bin\qemu-system-x86_64.exe")
+$qtext = [System.Text.Encoding]::ASCII.GetString($qexe)
+foreach ($marker in 'whpx_forward_startup_ipis', 'continuing without nested virt') {
+    if (-not $qtext.Contains($marker)) { throw "bundled QEMU lacks the WHPX fix '$marker': build from the fixed QEMU (-QemuDir)" }
+}
 if (Test-Path $strip) {
     Get-ChildItem "$stage\runtime\reims-ctl\qemu\current\bin\*.exe" | ForEach-Object { & $strip --strip-debug $_.FullName }
 } else { Write-Warning "llvm-strip not found: QEMU ships with debug info (~170 MB more)" }
 
 # 4. Licences (QEMU is GPL-2.0: its source is the reims-vgpu checkout's QEMU tree).
+& (Join-Path $PSScriptRoot 'copy-licenses.ps1') -Root $root -Stage $stage -QemuDir $qemu
 foreach ($l in @(@('upstream\reims-vgpu\LICENSE', 'LICENSE-reims-vgpu.txt'), @('upstream\metal2vulkan\LICENSE', 'LICENSE-metal2vulkan.txt'),
                  @('upstream\maclator\LICENSE', 'LICENSE-maclator.txt'), @('upstream\rebar\LICENSE', 'LICENSE-rebar.txt'))) {
     $p = Join-Path $root $l[0]; if (Test-Path $p) { Copy-Item $p (Join-Path "$stage\licenses" $l[1]) }
 }
 foreach ($l in Get-ChildItem $qemu -File -Filter 'COPYING*' -ErrorAction SilentlyContinue) { Copy-Item $l.FullName "$stage\licenses\QEMU-$($l.Name).txt" }
 foreach ($l in @('edk2-licenses.txt')) { $p = Join-Path $qemu "share\$l"; if (Test-Path $p) { Copy-Item $p "$stage\licenses\$l" } }
+if ($QemuDir -and (Test-Path (Join-Path $PSScriptRoot 'patches\QEMU-SOURCES.txt'))) {
+    Copy-Dir (Join-Path $PSScriptRoot 'patches') "$stage\licenses\qemu-patches"
+}
 
 # 5. Nothing personal may be in the package.
 $leaks = Get-ChildItem $stage -Recurse -Force | Where-Object {

@@ -42,6 +42,18 @@ std::wstring utf8_to_wide(const std::string& s) {
 // ============================================================================
 // ClipboardBridge
 // ============================================================================
+// Windows' clipboard is open in one program at a time, and the program that just copied, Windows'
+// clipboard history and clipboard managers all open it right after a change. One try lost the
+// text in either direction ("can't copy-paste between Windows and WSM", issue #163): try for up
+// to a second.
+static bool open_clipboard_retry(HWND hwnd) {
+    for (int i = 0; i < 40; ++i) {
+        if (OpenClipboard(hwnd)) return true;
+        Sleep(25);
+    }
+    return false;
+}
+
 struct ClipboardBridge::Impl {
     TextCallback on_change;
     std::atomic<bool> running{false};
@@ -54,7 +66,7 @@ struct ClipboardBridge::Impl {
         if (self && msg == WM_CLIPBOARDUPDATE) {
             if (self->suppress_next.exchange(false)) return 0;
             if (self->on_change) {
-                if (OpenClipboard(hwnd)) {
+                if (open_clipboard_retry(hwnd)) {
                     HANDLE hData = GetClipboardData(CF_UNICODETEXT);
                     if (hData) {
                         auto* psz = static_cast<const wchar_t*>(GlobalLock(hData));
@@ -125,7 +137,7 @@ void ClipboardBridge::stop() {
 
 bool ClipboardBridge::set_host_text(const std::string& utf8_text) {
     std::wstring w = utf8_to_wide(utf8_text);
-    if (!OpenClipboard(impl_->hwnd)) return false;
+    if (!open_clipboard_retry(impl_->hwnd)) return false;
     EmptyClipboard();
     size_t bytes = (w.size() + 1) * sizeof(wchar_t);
     HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
@@ -137,13 +149,18 @@ bool ClipboardBridge::set_host_text(const std::string& utf8_text) {
     std::memcpy(dst, w.c_str(), bytes);
     GlobalUnlock(hMem);
     impl_->suppress_next.store(true);
-    SetClipboardData(CF_UNICODETEXT, hMem);
+    if (!SetClipboardData(CF_UNICODETEXT, hMem)) {
+        impl_->suppress_next.store(false);
+        GlobalFree(hMem);
+        CloseClipboard();
+        return false;
+    }
     CloseClipboard();
     return true;
 }
 
 std::string ClipboardBridge::get_host_text() const {
-    if (!OpenClipboard(nullptr)) return {};
+    if (!open_clipboard_retry(nullptr)) return {};
     std::string res;
     HANDLE hData = GetClipboardData(CF_UNICODETEXT);
     if (hData) {

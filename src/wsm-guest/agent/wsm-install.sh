@@ -21,6 +21,50 @@ fail() { echo "ERROR $*" >&2; exit 1; }
 
 typeset -a installed
 
+# Make an installed app launchable in the runtime. Apps "appeared but never opened" when:
+#  - quarantine flags survived (Gatekeeper then blocks the first open with a hidden prompt),
+#  - the bundle came from Windows as a folder and lost its executable bits,
+#  - its code signature no longer matched (patched or partially copied apps are killed at launch),
+#  - it contains only Apple-silicon code, which this Intel runtime can't run.
+fixup_app() {
+    local a="$1" plist="$1/Contents/Info.plist" exe bin archs
+    [[ -f "$plist" ]] || return 0
+    sudo xattr -dr com.apple.quarantine "$a" 2>/dev/null
+    sudo xattr -dr com.apple.provenance "$a" 2>/dev/null
+    exe=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$plist" 2>/dev/null)
+    bin="$a/Contents/MacOS/$exe"
+    [[ -n "$exe" && -f "$bin" ]] || return 0
+    [[ -x "$bin" ]] || sudo chmod -R a+rX,u+w "$a" 2>/dev/null
+    [[ -x "$bin" ]] || sudo chmod a+x "$a"/Contents/MacOS/* 2>/dev/null
+    archs=$(lipo -archs "$bin" 2>/dev/null)
+    if [[ -n "$archs" && "$archs" != *x86_64* ]]; then
+        echo "ERROR ${a:t:r} is built only for Apple silicon Macs ($archs) and can't run in WSM" >&2
+        return 2
+    fi
+    # Apple's own apps (Xcode: a 10 GB bundle whose deep check takes many minutes) are trusted
+    # as shipped; others are checked and re-signed ad hoc only when their signature is broken.
+    local bid=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist" 2>/dev/null)
+    if [[ "$bid" != com.apple.* ]] && ! codesign --verify --deep --strict "$a" >/dev/null 2>&1; then
+        stage "Repairing the signature of ${a:t:r}"
+        sudo codesign --force --deep --sign - "$a" >/dev/null 2>&1 || true
+    fi
+    # Xcode: accept its license and install its first-launch components now. Otherwise the first
+    # open shows a license sheet and an "Install additional components" prompt, which sat behind
+    # other windows or ended with Xcode quitting.
+    if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" 2>/dev/null)" == com.apple.dt.Xcode ]]; then
+        stage "Preparing Xcode for its first launch"
+        local dev="$a/Contents/Developer"
+        sudo xcode-select -s "$dev" >/dev/null 2>&1
+        sudo "$dev/usr/bin/xcodebuild" -license accept >/dev/null 2>&1
+        sudo "$dev/usr/bin/xcodebuild" -runFirstLaunch >&2 2>&1 || true
+        sudo /usr/sbin/DevToolsSecurity -enable >/dev/null 2>&1
+        sudo dseditgroup -o edit -a wsm -t user _developer >/dev/null 2>&1
+    fi
+    # Register with Launch Services so `open -b <id>` finds it at once.
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$a" >/dev/null 2>&1 &!
+    return 0
+}
+
 install_app() {             # copy an .app bundle into /Applications
     local src="$1" dst="/Applications/${1:t}"
     [[ "${src:A}" == "${dst:A}" ]] && return 0
@@ -78,6 +122,14 @@ handle_file() {
             ditto -x -k "$x" "$out" || fail "the archive couldn't be unpacked"
             rm -rf "$out/__MACOSX"
             handle_dir "$out" ;;
+        *.xip)
+            # Apple's signed archives (Xcode from developer.apple.com). Expanding Xcode takes a
+            # while and needs ~3x the archive's size free.
+            stage "Unpacking ${x:t:r} (this can take a while)"
+            local out="$work/xip${RANDOM}"; mkdir -p "$out"
+            ( cd "$out" && xip --expand "$x" >&2 ) || fail "the archive couldn't be unpacked"
+            rm -f "$x"
+            handle_dir "$out" ;;
         *.tar|*.tar.gz|*.tgz|*.tar.bz2|*.tar.xz)
             stage "Unpacking"
             local out="$work/tar${RANDOM}"; mkdir -p "$out"
@@ -90,7 +142,7 @@ handle_file() {
 if [[ "$f" == --builtin ]]; then
     # An app that ships with macOS (Safari, TextEdit, …): nothing to copy, just report it.
     a="$2"; icons="${3:-$HOME/Library/Caches/WSM/icons}"; mkdir -p "$icons"
-    [[ "$a" == /Applications/*.app || "$a" == /System/Applications/*.app || "$a" == /System/Applications/Utilities/*.app ]] \
+    [[ "$a" == /Applications/*.app || "$a" == /System/Applications/*.app || "$a" == /System/Applications/Utilities/*.app || "$a" == /System/Library/CoreServices/Finder.app ]] \
         || fail "that isn't a built-in Mac app"
     [[ -d "$a" ]] || fail "${a:t:r} isn't part of this macOS"
     installed+=("$a")
@@ -101,7 +153,15 @@ fi
 (( ${#installed} )) || fail "nothing was installed"
 
 stage "Finishing"
+typeset -a runnable
 for a in ${(u)installed}; do
+    if [[ "$f" != --builtin ]]; then
+        fixup_app "$a" || continue
+    fi
+    runnable+=("$a")
+done
+(( ${#runnable} )) || fail "the installed app can't run on this Intel-based macOS runtime"
+for a in ${runnable}; do
     plist="$a/Contents/Info.plist"
     [[ -f "$plist" ]] || continue
     id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist" 2>/dev/null)
@@ -134,7 +194,8 @@ function run(argv) {
 JXA
     # AppKit may hang during a fresh macOS login. A missing icon must not block app registration.
     icon_pid=$!
-    ( sleep 30; kill "$icon_pid" 2>/dev/null ) &
+    # Its own output goes nowhere: a sleep left holding stdout kept SSH open for the full 30 s.
+    ( sleep 30; kill "$icon_pid" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
     icon_watchdog=$!
     wait "$icon_pid" 2>/dev/null || true
     kill "$icon_watchdog" 2>/dev/null || true
