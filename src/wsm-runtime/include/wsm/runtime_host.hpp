@@ -77,12 +77,18 @@ private:
     int reims(const std::string& args, std::string* out = nullptr) const;
     void apply_profile();
     std::string wsm_extra_args() const;   // WSM's QEMU options, plus the work disk while it is attached          // once per runtime: WSM's QEMU options (VNC frames, zero detection)
+    // Whether reims-ctl takes --extra-args/--env on start (reims-vgpu PR #272). Probed once;
+    // on such a ctl WSM's options go on each start and are never saved to vm.toml, so the VM
+    // stays portable between frontends. Older ctl keeps them in vm.toml (apply_profile).
+    bool launch_extras_supported() const;
+    std::string start_command() const;
     // Moves the SSH forward to a free port when another program holds the configured one.
     void ensure_free_ssh_port();
     uint32_t pid() const;
 
     std::string root_, vm_, vm_dir_, reims_ctl_;
     mutable std::mutex mu_;
+    mutable int launch_extras_ = -1;
 };
 
 const char* rt_state_name(RtState s);

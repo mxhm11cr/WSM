@@ -70,6 +70,25 @@ int RuntimeHost::reims(const std::string& args, std::string* out) const {
     return static_cast<int>(code);
 }
 
+bool RuntimeHost::launch_extras_supported() const {
+    if (launch_extras_ < 0) {
+        std::string help;
+        reims("start --help", &help);
+        launch_extras_ = help.find("--extra-args") != std::string::npos ? 1 : 0;
+    }
+    return launch_extras_ == 1;
+}
+
+std::string RuntimeHost::start_command() const {
+    std::string args = "start " + vm_;
+    if (launch_extras_supported()) {
+        // The hidden window and WSM's own QEMU options for this start alone: the VM's vm.toml
+        // keeps the VM's settings, so another frontend can run it as WSM does.
+        args += " --extra-args \"" + wsm_extra_args() + "\" --env REIMS_VGPU_WINDOW=0";
+    }
+    return args;
+}
+
 uint32_t RuntimeHost::pid() const {
     std::ifstream f(vm_dir_ + "\\qemu.pid");
     uint32_t p = 0;
@@ -138,7 +157,7 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
             return false;
         }
         std::lock_guard<std::mutex> l(mu_);
-        if (reims("stop " + vm_ + " --force") != 0 || reims("start " + vm_) != 0) {
+        if (reims("stop " + vm_ + " --force") != 0 || reims(start_command()) != 0) {
             err = "The stopped macOS runtime couldn't be restarted."; return false;
         }
         return done();
@@ -158,7 +177,7 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
     apply_profile();
     ensure_free_ssh_port();
     std::string out;
-    if (reims("start " + vm_, &out) != 0) {
+    if (reims(start_command(), &out) != 0) {
         // A GPU below reims-vgpu's floor makes QEMU exit at once (Intel Iris Xe, #193): start
         // on VMware SVGA instead, which every PC can draw (graphics_fallback.hpp).
         const auto fault = gpu_fault_in_log(out + qemu_log_tail(64 * 1024));
@@ -166,7 +185,7 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
             gpu_action(fault, 0, is_macos27()) == GpuAction::UseCompatible &&
             reims("set " + vm_ + " --graphics vmware-svga") == 0) {
             record_graphics_fallback(gpu_fault_name(fault));
-            if (reims("start " + vm_, &out) == 0) return done();
+            if (reims(start_command(), &out) == 0) return done();
         }
         err = fault == GpuFault::BelowFloor && is_macos27()
                   ? "This PC's graphics can't run macOS 27, which needs GPU acceleration (the GPU lacks Vulkan features WSM's runtime needs)."
@@ -254,19 +273,35 @@ void RuntimeHost::apply_profile() {
     }
     // Always, once installed: no window for macOS's screen (setup leaves it on; it showed the
     // Apple logo and progress bar at every boot).
-    if (std::filesystem::exists(root_ + "\\runtime\\config\\runtime-ready.json") &&
-        all.find("REIMS_VGPU_WINDOW = \"0\"") == std::string::npos)
-        reims("set " + vm_ + " --env REIMS_VGPU_WINDOW=0");
-    // WSM's QEMU options, checked against vm.toml itself (setup replaces the extra args, so a
-    // marker file could claim options that are gone): frames pushed by QEMU's VNC server, zero
-    // writes stored as nothing (so the image can shrink), and two QMP sockets of WSM's own,
-    // held open for input and frame capture (QEMU serves one client per QMP socket).
-    std::string d = vm_dir_;
-    for (auto& c : d) if (c == '\\') c = '/';
-    if (all.find("unix:" + d + "/wsm-cap.sock") == std::string::npos ||
-        all.find("l2-cache-size=32M") == std::string::npos ||
-        has_work_disk() != (all.find("id=wsmwork") != std::string::npos)) {
-        reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"");
+    const bool ready = std::filesystem::exists(root_ + "\\runtime\\config\\runtime-ready.json");
+    if (launch_extras_supported()) {
+        // The window and WSM's QEMU options go on each start (start_command) and are not
+        // saved. What older WSM versions saved to vm.toml is cleared here once, after
+        // installation (setup still boots with saved options), so the VM stays portable: it
+        // reads the same in every frontend.
+        if (ready) {
+            if (all.find("REIMS_VGPU_WINDOW") != std::string::npos)
+                reims("set " + vm_ + " --env REIMS_VGPU_WINDOW=");
+            if (all.find("wsm-in.sock") != std::string::npos ||
+                all.find("wsm-cap.sock") != std::string::npos ||
+                all.find("id=wsmwork") != std::string::npos)
+                reims("set " + vm_ + " --extra-args \"\"");
+        }
+    } else {
+        // An older reims-ctl has no launch options: save them, as before.
+        if (ready && all.find("REIMS_VGPU_WINDOW = \"0\"") == std::string::npos)
+            reims("set " + vm_ + " --env REIMS_VGPU_WINDOW=0");
+        // WSM's QEMU options, checked against vm.toml itself (setup replaces the extra args, so a
+        // marker file could claim options that are gone): frames pushed by QEMU's VNC server, zero
+        // writes stored as nothing (so the image can shrink), and two QMP sockets of WSM's own,
+        // held open for input and frame capture (QEMU serves one client per QMP socket).
+        std::string d = vm_dir_;
+        for (auto& c : d) if (c == '\\') c = '/';
+        if (all.find("unix:" + d + "/wsm-cap.sock") == std::string::npos ||
+            all.find("l2-cache-size=32M") == std::string::npos ||
+            has_work_disk() != (all.find("id=wsmwork") != std::string::npos)) {
+            reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"");
+        }
     }
     // The QEMU log, kept small (warnings only): without it WSM can't see the GPU being lost.
     if (!toml_logs_enabled(all)) reims("set " + vm_ + " --logs true --log-level warn");
@@ -341,7 +376,10 @@ bool RuntimeHost::set_work_disk(bool attach, std::string& err) {
     }
     if (!attach) fs::remove(disk, ec);
     if (!attach && fs::exists(disk)) { err = "WSM couldn't delete the work disk."; return false; }
-    if (reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"") != 0) {
+    // On a reims-ctl with launch options nothing is saved: start_command adds the work disk
+    // while it exists.
+    if (!launch_extras_supported() &&
+        reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"") != 0) {
         err = attach ? "WSM couldn't attach the work disk." : "WSM couldn't detach the work disk.";
         return false;
     }
