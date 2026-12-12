@@ -1,10 +1,12 @@
 #include "wsm/webdav_server.hpp"
+#include "wsm/webdav_protocol.hpp"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cwctype>
 #include <cstdlib>
@@ -43,20 +45,6 @@ std::string narrow(const std::wstring& w) {
 std::string lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
-}
-
-std::string url_decode(const std::string& s) {
-    std::string o;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) &&
-            std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
-            o.push_back(static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16)));
-            i += 2;
-        } else {
-            o.push_back(s[i]);
-        }
-    }
-    return o;
 }
 
 std::string url_encode_segment(const std::string& s) {
@@ -166,11 +154,18 @@ struct Conn {
         for (;;) {
             std::string line;
             if (!read_line(line)) return false;
-            uint64_t n = std::strtoull(line.c_str(), nullptr, 16);
-            if (n == 0) { std::string t; while (read_line(t) && !t.empty()) {} return true; }
+            uint64_t n = 0;
+            if (!webdav::parse_chunk_size(line, n)) return false;
+            if (n == 0) {
+                std::string t;
+                for (;;) {
+                    if (!read_line(t)) return false;
+                    if (t.empty()) return true;
+                }
+            }
             if (!read_body(n, sink)) return false;
             std::string crlf;
-            if (!read_line(crlf)) return false;
+            if (!read_line(crlf) || !crlf.empty()) return false;
         }
     }
 };
@@ -274,16 +269,42 @@ std::map<std::string, std::string>& litter_store() { static std::map<std::string
 std::mutex& litter_mu() { static std::mutex m; return m; }
 
 bool dest_target(const Request& r, const std::string& token, Target& t) {
-    std::string d = r.header("destination");
-    size_t scheme = d.find("://");
-    if (scheme != std::string::npos) {
-        size_t slash = d.find('/', scheme + 3);
-        d = slash == std::string::npos ? "/" : d.substr(slash);
+    std::string sub;
+    if (!webdav::extract_token_subpath(r.header("destination"), token, sub)) return false;
+    return map_path(sub, t);
+}
+
+// Moves across volumes without destroying an existing destination if the copy fails.
+void move_cross_device(const fs::path& src, const fs::path& dst, bool dest_existed, std::error_code& ec) {
+    static std::atomic<uint64_t> seq{0};
+    ec.clear();
+    if (!dest_existed) {
+        fs::copy(src, dst, fs::copy_options::recursive, ec);
+        if (!ec) fs::remove_all(src, ec);
+        return;
     }
-    d = url_decode(d);
-    const std::string pre = "/" + token;
-    if (d.rfind(pre, 0) != 0) return false;
-    return map_path(d.substr(pre.size()), t);
+    const fs::path staging = dst.parent_path() /
+        (dst.filename().wstring() + L".wsm-move-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+         std::to_wstring(seq.fetch_add(1)));
+    fs::copy(src, staging, fs::copy_options::recursive, ec);
+    if (ec) {
+        std::error_code cleanup_ec;
+        fs::remove_all(staging, cleanup_ec);
+        return;
+    }
+    fs::remove_all(dst, ec);
+    if (ec) {
+        std::error_code cleanup_ec;
+        fs::remove_all(staging, cleanup_ec);
+        return;
+    }
+    fs::rename(staging, dst, ec);
+    if (ec) {
+        std::error_code cleanup_ec;
+        fs::remove_all(staging, cleanup_ec);
+        return;
+    }
+    fs::remove_all(src, ec);
 }
 
 } // namespace
@@ -358,20 +379,20 @@ void WebDavServer::serve(uintptr_t sock) {
         if (bad || r.method.empty()) break;
         const bool close_after = lower(r.header("connection")) == "close";
         const bool chunked = lower(r.header("transfer-encoding")).find("chunked") != std::string::npos;
-        const uint64_t clen = std::strtoull(r.header("content-length").c_str(), nullptr, 10);
+        uint64_t clen = 0;
+        if (!chunked && !webdav::parse_content_length(r.header("content-length"), clen)) {
+            send_all(s, response(400, "Bad Request"));
+            break;
+        }
 
         // Reads (or skips) the body before answering, so the connection stays in step.
         std::string small_body;
         auto collect = [&](const char* p, size_t n) { if (small_body.size() < (1 << 20)) small_body.append(p, n); return true; };
         auto drain = [&] { return chunked ? c.read_chunked(collect) : c.read_body(clen, collect); };
 
-        std::string path = r.path;
-        size_t q = path.find('?');
-        if (q != std::string::npos) path.erase(q);
-        path = url_decode(path);
+        std::string sub;
         Target t;
-        bool ok_path = path.rfind(pre, 0) == 0 && (path.size() == pre.size() || path[pre.size()] == '/') &&
-                       map_path(path.substr(pre.size()), t);
+        bool ok_path = webdav::extract_token_subpath(r.path, token_, sub) && map_path(sub, t);
         std::string out;
 
         if (!enabled_.load() || !ok_path) {
@@ -493,44 +514,51 @@ void WebDavServer::serve(uintptr_t sock) {
                 out = response(200, "OK", "<html><body>WSM: Windows drives for macOS.</body></html>", "text/html");
             } else {
                 uint64_t size = fs::file_size(t.path, ec);
-                uint64_t from = 0, to_ = size ? size - 1 : 0;
-                bool ranged = false;
-                std::string range = r.header("range");
-                if (range.rfind("bytes=", 0) == 0 && size) {
-                    std::string spec = range.substr(6);
-                    size_t dash = spec.find('-');
-                    if (dash != std::string::npos) {
-                        std::string a = spec.substr(0, dash), b = spec.substr(dash + 1);
-                        if (a.empty()) { uint64_t n = std::strtoull(b.c_str(), nullptr, 10); from = n >= size ? 0 : size - n; }
-                        else { from = std::strtoull(a.c_str(), nullptr, 10); if (!b.empty()) to_ = std::min<uint64_t>(std::strtoull(b.c_str(), nullptr, 10), size - 1); }
-                        ranged = from <= to_ && from < size;
+                if (ec) {
+                    out = response(403, "Forbidden");
+                } else {
+                    const auto br = webdav::parse_byte_range(r.header("range"), size);
+                    if (br.status == webdav::ByteRangeStatus::Unsatisfiable) {
+                        out = response(416, "Range Not Satisfiable", {}, {},
+                                       "Content-Range: bytes */" + std::to_string(size) + "\r\n");
+                    } else {
+                        const bool ranged = br.status == webdav::ByteRangeStatus::Satisfiable;
+                        const uint64_t from = ranged ? br.from : 0;
+                        const uint64_t to_ = ranged ? br.to : (size ? size - 1 : 0);
+                        const uint64_t len = ranged ? (to_ - from + 1) : size;
+                        std::ifstream f;
+                        if (r.method == "GET" && len) {
+                            f.open(t.path, std::ios::binary);
+                            if (f) f.seekg(static_cast<std::streamoff>(from));
+                        }
+                        if (r.method == "GET" && len && !f) {
+                            out = response(403, "Forbidden");
+                        } else {
+                            std::ostringstream hd;
+                            hd << "HTTP/1.1 " << (ranged ? "206 Partial Content" : "200 OK") << "\r\nServer: WSM\r\nAccept-Ranges: bytes\r\n"
+                               << "Content-Type: " << mime_of(t.path) << "\r\nContent-Length: " << len << "\r\n"
+                               << "Last-Modified: " << http_date(to_time_t(fs::last_write_time(t.path, ec))) << "\r\n";
+                            if (ranged) hd << "Content-Range: bytes " << from << "-" << to_ << "/" << size << "\r\n";
+                            hd << "\r\n";
+                            if (!send_all(s, hd.str())) break;
+                            if (r.method == "GET" && len) {
+                                std::vector<char> b(1 << 20);
+                                uint64_t left = len;
+                                bool okw = true;
+                                while (left && f && okw) {
+                                    f.read(b.data(), static_cast<std::streamsize>(std::min<uint64_t>(left, b.size())));
+                                    std::streamsize got = f.gcount();
+                                    if (got <= 0) break;
+                                    okw = send_all(s, b.data(), static_cast<size_t>(got));
+                                    left -= static_cast<uint64_t>(got);
+                                }
+                                if (!okw || left) break;   // the client can't trust this connection any more
+                            }
+                            if (close_after) break;
+                            continue;
+                        }
                     }
                 }
-                uint64_t len = size ? (to_ - from + 1) : 0;
-                std::ostringstream hd;
-                hd << "HTTP/1.1 " << (ranged ? "206 Partial Content" : "200 OK") << "\r\nServer: WSM\r\nAccept-Ranges: bytes\r\n"
-                   << "Content-Type: " << mime_of(t.path) << "\r\nContent-Length: " << len << "\r\n"
-                   << "Last-Modified: " << http_date(to_time_t(fs::last_write_time(t.path, ec))) << "\r\n";
-                if (ranged) hd << "Content-Range: bytes " << from << "-" << to_ << "/" << size << "\r\n";
-                hd << "\r\n";
-                if (!send_all(s, hd.str())) break;
-                if (r.method == "GET" && len) {
-                    std::ifstream f(t.path, std::ios::binary);
-                    f.seekg(static_cast<std::streamoff>(from));
-                    std::vector<char> b(1 << 20);
-                    uint64_t left = len;
-                    bool okw = true;
-                    while (left && f && okw) {
-                        f.read(b.data(), static_cast<std::streamsize>(std::min<uint64_t>(left, b.size())));
-                        std::streamsize got = f.gcount();
-                        if (got <= 0) break;
-                        okw = send_all(s, b.data(), static_cast<size_t>(got));
-                        left -= static_cast<uint64_t>(got);
-                    }
-                    if (!okw || left) break;   // the client can't trust this connection any more
-                }
-                if (close_after) break;
-                continue;
             }
         } else if (r.method == "PUT") {
             if (t.root || t.segs.size() < 2) {
@@ -573,16 +601,61 @@ void WebDavServer::serve(uintptr_t sock) {
                 out = response(201, "Created");
             } else if (!exists) {
                 out = response(404, "Not Found");
+            } else if (!fs::is_directory(d.path.parent_path(), ec)) {
+                out = response(409, "Conflict");
             } else {
-                bool dest_existed = fs::exists(d.path, ec);
-                if (dest_existed && !overwrite) {
-                    out = response(412, "Precondition Failed");
+                const auto rel = webdav::classify_path_relation(t.segs, d.segs);
+                if (rel == webdav::PathRelation::DestInsideSource || rel == webdav::PathRelation::SameExact) {
+                    out = response(403, "Forbidden");
                 } else {
-                    if (dest_existed) fs::remove_all(d.path, ec);
                     ec.clear();
-                    if (r.method == "MOVE") fs::rename(t.path, d.path, ec);
-                    else fs::copy(t.path, d.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-                    out = ec ? response(409, "Conflict") : dest_existed ? response(204, "No Content") : response(201, "Created");
+                    bool dest_existed = fs::exists(d.path, ec);
+                    std::error_code eq_ec;
+                    bool same_entity = dest_existed && fs::equivalent(t.path, d.path, eq_ec) && !eq_ec;
+                    if (same_entity) {
+                        if (r.method == "MOVE" && t.path.filename() != d.path.filename()) {
+                            // Case-only rename on NTFS: rename directly without deleting the source.
+                            ec.clear();
+                            fs::rename(t.path, d.path, ec);
+                            out = ec ? response(409, "Conflict") : response(204, "No Content");
+                        } else {
+                            out = response(403, "Forbidden");
+                        }
+                    } else if (dest_existed && !overwrite) {
+                        out = response(412, "Precondition Failed");
+                    } else {
+                        ec.clear();
+                        if (r.method == "MOVE") {
+                            if (webdav::ascii_iequals(t.segs[0], d.segs[0])) {
+                                std::error_code dir_ec;
+                                bool dest_is_dir = dest_existed && fs::is_directory(d.path, dir_ec);
+                                if (dest_existed && !is_dir && !dest_is_dir && !dir_ec) {
+                                    if (!MoveFileExW(t.path.c_str(), d.path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                                        DWORD err = GetLastError();
+                                        if (err == ERROR_NOT_SAME_DEVICE) {
+                                            move_cross_device(t.path, d.path, dest_existed, ec);
+                                        } else {
+                                            ec = std::error_code(static_cast<int>(err), std::system_category());
+                                        }
+                                    }
+                                } else {
+                                    if (dest_existed) fs::remove_all(d.path, ec);
+                                    if (!ec) {
+                                        fs::rename(t.path, d.path, ec);
+                                        if (ec == std::errc::cross_device_link) {
+                                            move_cross_device(t.path, d.path, false, ec);
+                                        }
+                                    }
+                                }
+                            } else {
+                                move_cross_device(t.path, d.path, dest_existed, ec);
+                            }
+                        } else {
+                            if (dest_existed) fs::remove_all(d.path, ec);
+                            if (!ec) fs::copy(t.path, d.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+                        }
+                        out = ec ? response(409, "Conflict") : dest_existed ? response(204, "No Content") : response(201, "Created");
+                    }
                 }
             }
         } else if (r.method == "PROPPATCH") {
@@ -611,7 +684,7 @@ void WebDavServer::serve(uintptr_t sock) {
             out = response(405, "Method Not Allowed");
         }
         if (const char* lg = std::getenv("WSM_SHARE_LOG")) {   // diagnostics: one line per request
-            std::ofstream(lg, std::ios::app) << r.method << " " << path.substr(pre.size()) << " -> " << out.substr(9, 3)
+            std::ofstream(lg, std::ios::app) << r.method << " " << sub << " -> " << out.substr(9, 3)
                                              << " depth=" << r.header("depth") << "\n";
         }
         if (!send_all(s, out) || close_after) break;
