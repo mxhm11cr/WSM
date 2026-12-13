@@ -831,9 +831,14 @@ async function refreshApps() {
   try { state.apps = await api("/api/apps"); if (!Array.isArray(state.apps)) state.apps = []; } catch { state.apps = []; }
   renderApps();
 }
+// Polls overlap when wsmd is slow (the VM booting): only the newest refresh may write the state,
+// or an older answer arriving late puts back a runtime state or window list that's gone.
+let runtimeSeq = 0;
 async function refreshRuntime() {
+  const seq = ++runtimeSeq;
   try {
     const [vm, setup, wins] = await Promise.all([api("/api/vm/status"), api("/api/provision/status"), api("/api/windows")]);
+    if (seq !== runtimeSeq) return;
     state.runtime = setup && setup.vm_exists === false ? "not_installed" : vm.state;
     state.setup = setup;
     state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
@@ -844,7 +849,7 @@ async function refreshRuntime() {
         : `Up to ${(vm.ram_mb / 1024).toFixed(0)} GB while Mac apps are open`;
       $("rt-meter").style.width = `${Math.min(100, (used / vm.ram_mb) * 100).toFixed(0)}%`;
     }
-  } catch { state.runtime = "unknown"; }
+  } catch { if (seq !== runtimeSeq) return; state.runtime = "unknown"; }
   renderStatus();
   renderApps();
 }
@@ -873,6 +878,11 @@ $("free-space").onclick = async () => {
 // runs, Settings offers to delete 26 for its space. WSM asks macOS once (a dry run) and keeps
 // the answer; nothing is deleted without the confirmation below.
 let macos27Asked = false;
+// One pending timer per check: the 60 s intervals below call these checks too, and each call while
+// busy used to start one more 5 s / 15 s chain that never ended, so requests piled up for hours.
+const checkTimers = new Map();
+function checkAgain(fn, ms) { clearTimeout(checkTimers.get(fn)); checkTimers.set(fn, setTimeout(fn, ms)); }
+
 async function checkMacos27() {
   let s; try { s = await api("/api/macos27/status"); } catch { return; }
   if (!s) return;
@@ -886,13 +896,13 @@ async function checkMacos27() {
   if (s.busy) {
     row.hidden = !(last && last.macos27);
     if (s.phase === "removing") { row.hidden = false; note.textContent = "Removing macOS 26… This takes a few minutes."; btn.disabled = true; }
-    setTimeout(checkMacos27, 5000);
+    checkAgain(checkMacos27, 5000);
     return;
   }
   if (!last && !macos27Asked && state.runtime === "ready") {
     macos27Asked = true;
     await api("/api/macos27/check", { method: "POST" }).catch(() => null);
-    setTimeout(checkMacos27, 5000);
+    checkAgain(checkMacos27, 5000);
     return;
   }
   if (!last || !last.macos27) { row.hidden = true; return; }
@@ -916,7 +926,7 @@ $("remove-macos26").onclick = async () => {
   const r = await api("/api/macos27/remove-26", { method: "POST", body: JSON.stringify({ confirm: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start removing macOS 26.", "bad"); return; }
   toast("Removing macOS 26…", "ok");
-  setTimeout(checkMacos27, 1000);
+  checkAgain(checkMacos27, 1000);
 };
 
 // Settings > macOS 27 > Build: on a macOS 26 runtime with GPU graphics. WSM downloads Apple's
@@ -933,7 +943,7 @@ async function checkMacos27Build() {
     row.hidden = false; btn.hidden = true;
     note.textContent = `Building macOS 27, step ${b.index + 1} of ${b.count}: ${b.label}…` + (b.detail ? ` (${b.detail})` : "") +
       " You can close this window; WSM carries on.";
-    setTimeout(checkMacos27Build, 15000);
+    checkAgain(checkMacos27Build, 15000);
     return;
   }
   if (b.state === "done") {
@@ -961,7 +971,7 @@ $("macos27-build").onclick = async () => {
   const r = await api("/api/macos27/build", { method: "POST", body: JSON.stringify({ confirm: true, license: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start building macOS 27.", "bad"); return; }
   toast("Building macOS 27…", "ok");
-  setTimeout(checkMacos27Build, 1000);
+  checkAgain(checkMacos27Build, 1000);
 };
 
 refreshApps();
