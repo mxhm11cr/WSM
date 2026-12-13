@@ -1278,7 +1278,7 @@ void WindowStreamer::vnc_loop() {
         vnc_sock_ = static_cast<uintptr_t>(s);
 
         bool ok = true;
-        uint8_t b[64];
+        uint8_t b[256];   // the server's list of security types alone can be 255 bytes
         // Handshake: RFB 3.8, no authentication (the server listens on localhost only).
         ok = ok && sock_read(s, b, 12) && std::memcmp(b, "RFB ", 4) == 0 && sock_write(s, "RFB 003.008\n", 12);
         uint8_t ntypes = 0;
@@ -1289,7 +1289,8 @@ void WindowStreamer::vnc_loop() {
         ok = ok && sock_write(s, &shared, 1) && sock_read(s, b, 24);
         int w = ok ? be16(b) : 0, h = ok ? be16(b + 2) : 0;
         uint32_t name_len = ok ? be32(b + 20) : 0;
-        std::vector<uint8_t> name(name_len);
+        ok = ok && name_len <= 4096;   // QEMU's is a few bytes; anything else isn't our VNC server
+        std::vector<uint8_t> name(ok ? name_len : 0);
         ok = ok && (name_len == 0 || sock_read(s, name.data(), name_len));
         // 32-bit little-endian true colour with red at bit 16: bytes arrive as B,G,R,X.
         const uint8_t setfmt[20] = {0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0};
@@ -1367,8 +1368,10 @@ void WindowStreamer::vnc_loop() {
             } else if (type == 2) {                            // Bell
             } else if (type == 3) {                            // ServerCutText
                 if (!sock_read(s, b, 7)) break;
-                std::vector<uint8_t> skip(be32(b + 3));
-                if (!skip.empty() && !sock_read(s, skip.data(), skip.size())) break;
+                // Skip the text in pieces: its length comes from the server and can be up to 4 GB.
+                uint32_t left = be32(b + 3);
+                while (left > 0 && sock_read(s, b, std::min<uint32_t>(left, sizeof(b)))) left -= std::min<uint32_t>(left, sizeof(b));
+                if (left > 0) break;
             } else break;
         }
         vnc_live_.store(false);
