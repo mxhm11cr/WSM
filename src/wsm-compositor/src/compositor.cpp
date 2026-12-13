@@ -554,7 +554,10 @@ struct RootlessCompositor::Impl {
                     bool drag = DragDetect(hwnd, pt) != FALSE;
                     ev.pressed = 0;
                     self->callbacks.on_mouse_button(ev);
-                    if (drag && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+                    // GetAsyncKeyState reads the physical button; the primary one is the right one
+                    // when the buttons are swapped for left-handed use.
+                    const int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+                    if (drag && (GetAsyncKeyState(primary) & 0x8000))
                         return DefWindowProcW(hwnd, msg, wParam, lParam);   // still held: move the window
                     return 0;
                 }
