@@ -1389,7 +1389,7 @@ int main() {
             if (fh != INVALID_HANDLE_VALUE) {
                 char fin[MAX_PATH * 2] = {};
                 DWORD fl = GetFinalPathNameByHandleA(fh, fin, sizeof(fin), FILE_NAME_NORMALIZED);
-                if (fl > 6 && fl < sizeof(fin)) where = std::string(fin).substr(std::string(fin).rfind("\\?\\", 0) == 0 ? 4 : 0);
+                if (fl > 6 && fl < sizeof(fin)) where = std::string(fin).substr(std::string(fin).rfind("\\\\?\\", 0) == 0 ? 4 : 0);   // drop the \\?\ prefix
                 CloseHandle(fh);
             }
             auto st = probe_storage(where);
@@ -1667,7 +1667,7 @@ int main() {
                                             (apply ? " --apply" : ""), &out, (apply ? 60 : 5) * 60 * 1000);
                         r = wsm::runtime::parse_remove26_output(out);
                         if (apply && r.ok && !r.nothing)
-                            std::ofstream(wsm_root + "\\runtime\\config\\compact-pending") << "after removing macOS 26\n";
+                            std::ofstream(wsm_root + "\\runtime\\config\\compact-pending") << "asked\n";   // compact_requested() accepts only this
                     }
                     std::ofstream(wsm_root + "\\runtime\\config\\macos27.json", std::ios::trunc)
                         << macos27_report_json(is27, version, r, apply,
