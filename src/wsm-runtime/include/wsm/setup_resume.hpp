@@ -14,7 +14,8 @@ inline bool legacy_install_needs_resume(const std::string& log) {
             line.find("[first_boot]") != std::string::npos || line.find("[finishing]") != std::string::npos ||
             line.find("[ready]") != std::string::npos ||
             line.find("installer reported an error") != std::string::npos ||
-            line.find("couldn't start the macOS installation command") != std::string::npos) pending = false;
+            line.find("couldn't start the macOS installation command") != std::string::npos ||
+            line.find("typing into the macOS installer kept arriving garbled") != std::string::npos) pending = false;
         if (line.find("guest$ ") != std::string::npos && line.find("/Resources/startosinstall") != std::string::npos &&
             line.find("--agreetolicense --volume") != std::string::npos) pending = true;
     }

@@ -132,6 +132,8 @@ int main() {
     CHECK(!legacy_install_needs_resume(legacy_launch + "[failed] The macOS installer reported an error before first boot.\n"));
     CHECK(!legacy_install_needs_resume(legacy_launch + "[first_boot] Setting up macOS\n"));
     CHECK(!legacy_install_needs_resume(legacy_launch + "[downloading] Downloading macOS\n"));
+    // The command was typed but arrived garbled every time: nothing was launched, so a retry starts over.
+    CHECK(!legacy_install_needs_resume(legacy_launch + "[failed] WSM's typing into the macOS installer kept arriving garbled. Save a diagnostic report.\n"));
     CHECK(recovery_script_cksum("123456789") == 930766865u);
     CHECK(recovery_script_cksum("") == 4294967295u);
     const auto transfer = recovery_script_transfer(std::string(6000, 'x'), "/tmp/test-script.sh");
