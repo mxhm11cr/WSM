@@ -48,6 +48,21 @@ int fake_guest(const std::string&, const std::string& script) {
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failed at line " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
 
 int main() {
+    {   // An app's id names its icon file and is quoted in its shortcut.
+        using wsm::runtime::safe_bundle_id;
+        CHECK(safe_bundle_id("com.microsoft.Word"));
+        CHECK(safe_bundle_id("local.wsm.My App"));
+        CHECK(!safe_bundle_id(""));
+        CHECK(!safe_bundle_id(".."));
+        CHECK(!safe_bundle_id("..\\..\\..\\Users\\x\\evil"));
+        CHECK(!safe_bundle_id("../../x"));
+        CHECK(!safe_bundle_id("a\" --flag"));
+        CHECK(!safe_bundle_id("C:x"));
+        wsm::runtime::AppRegistry reg(std::string(std::getenv("TEMP") ? std::getenv("TEMP") : ".") + "\\wsm-bundle-id-test.json");
+        wsm::runtime::AppBundleInfo bad; bad.id = "..\\..\\evil"; bad.name = "Evil";
+        reg.upsert(bad);
+        CHECK(reg.list().empty());
+    }
     using namespace wsm::runtime;
     const FocusBounds focus_target{100,100,500,400,0};
     CHECK(!guest_point_covered(200,108,0,{{400,200,500,400,1}}));

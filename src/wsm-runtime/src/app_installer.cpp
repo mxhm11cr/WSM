@@ -307,7 +307,7 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
             else if (line.rfind("ERROR ", 0) == 0) last_error = line.substr(6);
             else if (line.rfind("APP ", 0) == 0) {
                 auto f = split(line.substr(4), '\t');
-                if (f.size() >= 5 && !f[0].empty()) found.push_back({f[0], f[1], f[2], f[3], f[4]});
+                if (f.size() >= 5 && safe_bundle_id(f[0])) found.push_back({f[0], f[1], f[2], f[3], f[4]});
             }
         });
     if (rc != 0 || found.empty()) {
