@@ -127,6 +127,12 @@ std::string Provisioner::to_json() const {
 
 // ---------------------------------------------------------------- discovery
 
+// path::string() throws for a character outside the ANSI code page (a Chinese folder name on a
+// Western Windows); reims-ctl gets the path in an ANSI command line, so such a path can't be used.
+static bool ansi_path(const fs::path& p, std::string& out) {
+    try { out = p.string(); return true; } catch (...) { return false; }
+}
+
 ProvPlan Provisioner::plan() const {
     ProvPlan p;
     const auto whpx = wsm::core::probe_whpx(true);
@@ -137,11 +143,12 @@ ProvPlan Provisioner::plan() const {
     std::error_code ec;
     fs::path inst = fs::path(root_) / "runtime" / "reims-ctl" / "installers";
     for (auto& e : fs::directory_iterator(inst, ec)) {
-        auto n = e.path().filename().string();
+        std::string n, full;
+        if (!ansi_path(e.path().filename(), n) || !ansi_path(e.path(), full)) continue;
         // A complete offline installer image is 13-20 GB; a partial download ends in .part.
         if (n.find("-offline-installer.img") != std::string::npos && n.find(".part") == std::string::npos &&
             e.file_size(ec) > 10ull * 1000 * 1000 * 1000) {
-            p.reuse_installer = true; p.installer_path = e.path().string();
+            p.reuse_installer = true; p.installer_path = full;
             if (n.rfind("macOS-", 0) == 0) {
                 auto rest = n.substr(6);
                 auto dash = rest.find('-');
@@ -156,11 +163,12 @@ ProvPlan Provisioner::plan() const {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (!line.empty()) {
             const fs::path external = fs::u8path(line);
-            const auto name = external.filename().string();
-            if (name.find("-offline-installer.img") != std::string::npos && fs::is_regular_file(external, ec) &&
+            std::string name, full;
+            if (ansi_path(external, full) && ansi_path(external.filename(), name) &&
+                name.find("-offline-installer.img") != std::string::npos && fs::is_regular_file(external, ec) &&
                 fs::file_size(external, ec) > 10ull * 1000 * 1000 * 1000) {
                 p.reuse_installer = true;
-                p.installer_path = external.string();
+                p.installer_path = full;
                 if (name.rfind("macOS-", 0) == 0) {
                     auto rest = name.substr(6);
                     auto dash = rest.find('-');

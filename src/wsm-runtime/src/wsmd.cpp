@@ -1298,6 +1298,10 @@ int main() {
                     error = "That isn't a macOS offline installer made by WSM (its name looks like macOS-Tahoe-26.7.3-25G342-offline-installer.img).";
                 } else if (std::filesystem::file_size(file, ec) <= 10ull * 1000 * 1000 * 1000 || ec) {
                     error = "That installer is incomplete (a whole one is 13-20 GB).";
+                } else if ([&] { try { (void)file.string(); return false; } catch (...) { return true; } }()) {
+                    // Saved, it threw in every later setup plan; the runtime tools can't open it either.
+                    error = "WSM can't use a file whose folder names have characters Windows doesn't support for older programs. "
+                            "Move the installer to a folder with a plain name, such as C:\\WSM-Installers, and choose it there.";
                 } else {
                     std::ofstream(wsm_root + "\\runtime\\config\\installer-path.txt", std::ios::binary | std::ios::trunc) << selected << "\n";
                     resp = http_response(200, "OK", "{\"ok\":true}");
