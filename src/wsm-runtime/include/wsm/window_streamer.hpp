@@ -150,7 +150,7 @@ private:
     void vnc_loop();
     void input_loop();
     void apply_window_list(const std::string& line);
-    void sync_host_window(GuestWin& g);
+    void sync_host_window(GuestWin& g, bool grew = false);
     bool lookup(uint64_t host_id, GuestWin& out) const;
     bool focus_guest_window(const GuestWin& window, bool pointer_click = false, int x = 0, int y = 0);
     void queue_events(const std::string& events_json, bool urgent = true);
@@ -214,7 +214,9 @@ private:
     std::map<uint32_t, Place> place_req_;   // newest request per window (mu_)
     bool place_busy_ = false;              // (mu_)
     void request_place(const Place& p);
+    void request_place_locked(const Place& p);
     void drag_place(const Place& p);
+    std::map<uint32_t, std::pair<int, int>> work_area_fitted_; // wid -> last oversized (w, h) fitted (mu_)
     struct SavedFrame { int x = 0, y = 0, w = 0, h = 0, host_x = 0, host_y = 0; };
     std::map<uint32_t, SavedFrame> host_fullscreen_;   // windows in WSM fullscreen: frame before (mu_)
     void set_host_fullscreen(const GuestWin& g, bool on);

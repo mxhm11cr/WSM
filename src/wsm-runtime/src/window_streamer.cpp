@@ -11,6 +11,7 @@
 #include "wsm/ssh_port.hpp"
 #include "wsm/host_probe.hpp"
 #include "wsm/host_timezone.hpp"
+#include "wsm/window_fit.hpp"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -1074,6 +1075,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
     for (uint32_t wid : gone) {
         compositor_.destroy_window(kIdBase | wid);
         wins_.erase(wid);
+        work_area_fitted_.erase(wid);
     }
     for (auto& [wid, s] : seen) {
         auto it = wins_.find(wid);
@@ -1105,13 +1107,14 @@ void WindowStreamer::apply_window_list(const std::string& list) {
                     }
                 }
             }
-            sync_host_window(wins_[wid]);
+            sync_host_window(wins_[wid], true);
             if (s.bundle == "com.apple.iphonesimulator" && app_layer(s.layer)) tune_simulators();
         } else {
             GuestWin& g = it->second;
-            bool moved = g.x != s.x || g.y != s.y || g.w != s.w || g.h != s.h;
+            const bool moved = g.x != s.x || g.y != s.y || g.w != s.w || g.h != s.h;
+            const bool grew = s.w > g.w || s.h > g.h;
             g.x = s.x; g.y = s.y; g.w = s.w; g.h = s.h; g.layer = g.toolbar_popup ? kPopupLayer : s.layer; g.z = s.z;
-            if (moved) { g.last_hash = 0; g.changed_ms = now_ms(); sync_host_window(g); }
+            if (moved) { g.last_hash = 0; g.changed_ms = now_ms(); sync_host_window(g, grew); }
             // An app still launching reports no bundle ID with its first window (macOS has not
             // registered it yet): its taskbar button had no icon and no group of its own for
             // good. Once the ID comes, the window takes them.
@@ -1126,7 +1129,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
 }
 
 // Caller holds mu_.
-void WindowStreamer::sync_host_window(GuestWin& g) {
+void WindowStreamer::sync_host_window(GuestWin& g, bool grew) {
     if (g.wid == kMenuBarWid || g.menubar_child) {
         proto::WindowDescriptor d{};
         d.window_id = kIdBase | g.wid;
@@ -1137,22 +1140,53 @@ void WindowStreamer::sync_host_window(GuestWin& g) {
         compositor_.create_or_update_window(d, g.wid == kMenuBarWid ? "Menu bar" : g.owner);
         return;
     }
+    const float k = compositor_.ui_scale();
+    auto monitor_work_area = [&](int hx, int hy, int hw, int hh) -> WorkAreaRect {
+        RECT hr{std::lround(hx * k), std::lround(hy * k), std::lround((hx + hw) * k), std::lround((hy + hh) * k)};
+        RECT wa{};
+        MONITORINFO mi{sizeof(mi)};
+        if (HMONITOR mon = MonitorFromRect(&hr, MONITOR_DEFAULTTONEAREST); mon && GetMonitorInfoW(mon, &mi))
+            wa = mi.rcWork;
+        else
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        return {std::lround(wa.left / k), std::lround(wa.top / k), std::lround(wa.right / k), std::lround(wa.bottom / k)};
+    };
     auto off = pid_offset_.find(g.pid);
     if (off == pid_offset_.end()) {
         // First window of this app: place it where it is in the runtime, kept inside the
         // primary monitor's work area. Later windows of the app keep the same offset so menus
         // and sheets line up with their parent.
-        RECT wa{};
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-        // Window geometry is in runtime points; the compositor multiplies it by its UI scale.
-        const float k = compositor_.ui_scale();
-        wa = {std::lround(wa.left / k), std::lround(wa.top / k), std::lround(wa.right / k), std::lround(wa.bottom / k)};
-        int ox = 0, oy = 0;
-        if (g.x + g.w > wa.right) ox = wa.right - (g.x + g.w);
-        if (g.y + g.h > wa.bottom) oy = wa.bottom - (g.y + g.h);
-        if (g.x + ox < wa.left) ox = wa.left - g.x;
-        if (g.y + oy < wa.top) oy = wa.top - g.y;
-        off = pid_offset_.emplace(g.pid, std::make_pair(ox, oy)).first;
+        RECT wa_px{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa_px, 0);
+        const WorkAreaRect wa{std::lround(wa_px.left / k), std::lround(wa_px.top / k),
+                              std::lround(wa_px.right / k), std::lround(wa_px.bottom / k)};
+        const auto clamped = clamp_host_offset_to_work_area(g.x, g.y, g.w, g.h, {0, 0}, wa);
+        off = pid_offset_.emplace(g.pid, std::make_pair(clamped.x, clamped.y)).first;
+    } else if (grew && app_layer(g.layer) && !host_fullscreen_.count(g.wid) && !resize_window_) {
+        // When macOS zooms or grows a window (e.g. double-clicking its title bar or Window > Fill),
+        // the previous per-app offset can push it off the monitor edge. Re-clamp to the monitor's
+        // work area without yanking windows across monitors.
+        const WorkAreaRect wa = monitor_work_area(g.x + off->second.first, g.y + off->second.second, g.w, g.h);
+        const auto clamped = clamp_host_offset_to_work_area(g.x, g.y, g.w, g.h,
+                                                            {off->second.first, off->second.second}, wa);
+        off->second = {clamped.x, clamped.y};
+    }
+    if (app_layer(g.layer) && !host_fullscreen_.count(g.wid) && !resize_window_ &&
+        now_ms() - resize_end_ms_ >= 1000) {
+        const WorkAreaRect wa = monitor_work_area(g.x + off->second.first, g.y + off->second.second, g.w, g.h);
+        const auto fit = fit_guest_window_to_work_area(
+            g.x, g.y, g.w, g.h, screen_w_, screen_h_, menubar_h_, wa, {off->second.first, off->second.second});
+        if (!fit.needed) {
+            work_area_fitted_.erase(g.wid);
+        } else if (grew && work_area_fitted_[g.wid] != std::make_pair(g.w, g.h)) {
+            work_area_fitted_[g.wid] = {g.w, g.h};
+            Place p;
+            p.wid = g.wid;
+            p.x = fit.x; p.y = fit.y; p.w = fit.w; p.h = fit.h;
+            p.has_host = true;
+            p.host_x = fit.host_x; p.host_y = fit.host_y;
+            request_place_locked(p);
+        }
     }
     proto::WindowDescriptor d{};
     d.window_id = kIdBase | g.wid;
@@ -2244,12 +2278,14 @@ void WindowStreamer::set_host_fullscreen(const GuestWin& g, bool on) {
 }
 
 void WindowStreamer::request_place(const Place& p) {
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        place_req_[p.wid] = p;
-        if (place_busy_) return;
-        place_busy_ = true;
-    }
+    std::lock_guard<std::mutex> lk(mu_);
+    request_place_locked(p);
+}
+
+void WindowStreamer::request_place_locked(const Place& p) {
+    place_req_[p.wid] = p;
+    if (place_busy_) return;
+    place_busy_ = true;
     std::thread([this] {
         for (;;) {
             // Windows sends a few sizes in a row (Snap animates): act on the last one.
