@@ -761,11 +761,10 @@ bool Provisioner::step_wait_first_boot() {
     int quiet_since = -1;           // the disk image has not grown since
     uint64_t last_size = disk_bytes();
     int last_trace_slot = -1;
-    int dark_since = -1;            // the screen has stayed dark (< 5 % lit) since
     // A retry that finds macOS already fully written needs no long wait to tell a black first
     // boot from a running install: 10 minutes instead of 45.
     const int dark_limit = (disk_bytes() >= 36000000000ull ? 10 * 60 : 45 * 60) * slow_;
-    uint64_t dark_size = 0;         // disk size when it went dark
+    DarkFirstBoot dark;             // the screen has stayed dark (< 5 % lit) with the disk quiet since
     for (int t = 0; t < 4 * 3600 * slow_;) {
         if (!first_poll) {
             const int interval = t < 180 ? 5 : 10;
@@ -808,10 +807,7 @@ bool Provisioner::step_wait_first_boot() {
             // fully written (>= 36 GB) and the screen has stayed dark for 45 minutes with the disk
             // barely growing, continue with the account setup from Recovery; SSH proves the result.
             const bool dark_now = total && lit * 20 < total;
-            if (!dark_now) dark_since = -1;
-            else if (dark_since < 0) { dark_since = t; dark_size = size_now; }
-            if (dark_now && t - dark_since >= dark_limit && size_now >= 36000000000ull &&
-                size_now < dark_size + 100000000ull) {
+            if (dark.update(dark_now, t, size_now, dark_limit)) {
                 log("first boot shows no picture for " + std::to_string(dark_limit / 60) + " min with macOS written (" + std::to_string(size_now / 1000000000ull) +
                     " GB); continuing with account setup from Recovery");
                 std::error_code ec;

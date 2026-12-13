@@ -514,6 +514,25 @@ int main() {
     fs::remove(password_file); fs::remove(root / "apps.json");
     fs::remove(root / "runtime" / "config" / "guest"); fs::remove(root / "runtime" / "config");
     fs::remove(root / "runtime"); fs::remove(root);
+    {   // #139: dark from the installer (20 GB) through a black first boot (39 GB, then quiet)
+        wsm::runtime::DarkFirstBoot dark;
+        const int limit = 45 * 60;
+        uint64_t size = 20000000000ull;
+        bool fired = false;
+        int t = 0;
+        for (; t < 3600; t += 10) { size += 5300000ull * 10; fired |= dark.update(true, t, size, limit); }   // install writes ~19 GB
+        CHECK(!fired);
+        for (; t < 3600 + limit + 60 && !fired; t += 10) fired = dark.update(true, t, size + (t % 50) * 1000, limit);   // quiet
+        CHECK(fired);
+        CHECK(t >= 3580 + limit);   // 45 min after the last 100 MB step (every 20 s while installing)
+        wsm::runtime::DarkFirstBoot lit;   // a picture resets the wait
+        CHECK(!lit.update(true, 0, 39000000000ull, limit));
+        CHECK(!lit.update(false, limit - 10, 39000000000ull, limit));
+        CHECK(!lit.update(true, limit + 10, 39000000000ull, limit));
+        wsm::runtime::DarkFirstBoot partial;   // macOS not fully written yet
+        CHECK(!partial.update(true, 0, 30000000000ull, limit));
+        CHECK(!partial.update(true, limit + 10, 30000000000ull, limit));
+    }
     std::cout << "App paths, registry and password transaction tests passed.\n";
     return 0;
 }
