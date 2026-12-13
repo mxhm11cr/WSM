@@ -670,7 +670,10 @@ void WindowStreamer::prewarm_apps() {
 
 void WindowStreamer::start() {
     if (running_.exchange(true)) return;
-    std::filesystem::create_directories(root_ + "\\cache\\tmp");
+    // Never the throwing overload: with cache (or cache\tmp) a junction to a drive that is gone it
+    // threw, and wsmd ended at every start before it could say why (#148).
+    std::error_code dir_ec;
+    std::filesystem::create_directories(root_ + "\\cache\\tmp", dir_ec);
     watch_thread_ = std::thread(&WindowStreamer::watch_loop, this);
     capture_thread_ = std::thread(&WindowStreamer::capture_loop, this);
     menubar_thread_ = std::thread(&WindowStreamer::menubar_loop, this);

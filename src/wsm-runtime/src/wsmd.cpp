@@ -805,7 +805,8 @@ int main() {
             static const char* hex = "0123456789abcdef";
             share_token.clear();
             for (int i = 0; i < 32; ++i) share_token.push_back(hex[rd() % 16]);
-            std::filesystem::create_directories(wsm_root + "\\runtime\\config");
+            std::error_code dir_ec;
+            std::filesystem::create_directories(wsm_root + "\\runtime\\config", dir_ec);
             std::ofstream(share_token_file, std::ios::trunc) << share_token << "\n";
         }
     }
@@ -1796,7 +1797,8 @@ int main() {
                 << ",\"has_template\":" << (has_template ? "true" : "false") << "}";
             resp = http_response(200, "OK", oss.str());
         } else if (method == "POST" && path == "/api/template/save") {
-            std::filesystem::create_directories(wsm::core::resolve_wsm_root() + "\\runtime\\templates");
+            std::error_code dir_ec;
+            std::filesystem::create_directories(wsm::core::resolve_wsm_root() + "\\runtime\\templates", dir_ec);
             std::string cmd = "powershell.exe -NoProfile -Command \"Copy-Item '" + wsm::core::resolve_wsm_root() + "\\runtime\\reims-ctl\\vms\\wsm-default\\disk.qcow2' '" + wsm::core::resolve_wsm_root() + "\\runtime\\templates\\macos-base.qcow2' -Force; Copy-Item '" + wsm::core::resolve_wsm_root() + "\\runtime\\reims-ctl\\vms\\wsm-default\\OVMF_VARS.fd' '" + wsm::core::resolve_wsm_root() + "\\runtime\\templates\\OVMF_VARS.fd' -Force; Write-Host 'Reusable runtime template saved to " + wsm::core::resolve_wsm_root() + "\\runtime\\templates'\"";
             bool ok = provision.start_command(cmd, "Saving reusable macOS runtime template to " + wsm::core::resolve_wsm_root() + "\\runtime\\templates...");
             resp = http_response(200, "OK", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
