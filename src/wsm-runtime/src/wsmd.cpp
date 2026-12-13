@@ -272,7 +272,11 @@ std::string http_response(int code, const std::string& status, const std::string
 std::string url_decode(const std::string& s) {
     std::string out;
     for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size()) { out.push_back(static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16))); i += 2; }
+        // A bad escape ("%zz") stays as it is: std::stoi would throw, and nothing catches it here.
+        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
+            out.push_back(static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16))); i += 2;
+        }
         else if (s[i] == '+') out.push_back(' ');
         else out.push_back(s[i]);
     }
@@ -1505,7 +1509,7 @@ int main() {
             else if (value == "off") std::filesystem::remove(marker, sec);
             if (value == "on" || value == "off") {
                 std::vector<wsm::runtime::AppBundleInfo> list;
-                { std::lock_guard<std::mutex> lk(apps_mu); list = apps.list(); }
+                list = apps.list();   // apps_mu is held for the whole request (apps_lock); locking it again throws
                 std::thread([list, wsm_root] {
                     for (const auto& a : list) {
                         wsm::runtime::remove_app_shortcuts(a.name, a.id);
