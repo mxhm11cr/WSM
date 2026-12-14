@@ -303,12 +303,7 @@ bool export_diagnostics(const std::string& root, std::string& out_path) {
         }
         return s;
     };
-    auto tail = [](const fs::path& p, size_t max) {
-        std::ifstream f(p, std::ios::binary);
-        if (!f) return std::string("(missing)\n");
-        std::string d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        return d.size() > max ? d.substr(d.size() - max) : d;
-    };
+    using wsm::runtime::read_diagnostic_tail;
     std::ostringstream r;
     r << "WSM diagnostic report\n\n";
     r << "Daemon build: " << wsm::kWsmVersion << " / desktop-recovery / paced-input / system-apps (" << __DATE__ << " " << __TIME__ << ")\n";
@@ -336,12 +331,12 @@ bool export_diagnostics(const std::string& root, std::string& out_path) {
         r << "QEMU: " << (qec ? std::string("(missing)") : std::to_string(qsize) + " bytes") << "\n";
     }
     fs::path vmdir = fs::path(root) / "runtime" / "reims-ctl" / "vms" / "wsm-default";
-    r << "\n== vm.toml ==\n" << tail(vmdir / "vm.toml", 8192);
-    r << "\n== runtime log (tail) ==\n" << tail(vmdir / "logs" / "qemu.log", 64 * 1024);
-    r << "\n== setup log (tail) ==\n" << tail(fs::path(root) / "logs" / "provision.log", 64 * 1024);
-    r << "\n== daemon runtime log (tail) ==\n" << tail(fs::path(root) / "logs" / "wsm-default-qemu.log", 32 * 1024);
-    r << "\n== serial (tail) ==\n" << tail(fs::path(root) / "logs" / "wsm-default-serial.log", 16 * 1024);
-    r << "\n== apps.json ==\n" << tail(fs::path(root) / "runtime" / "config" / "apps.json", 32 * 1024);
+    r << "\n== vm.toml ==\n" << read_diagnostic_tail(vmdir / "vm.toml", 8192);
+    r << "\n== runtime log (tail) ==\n" << read_diagnostic_tail(vmdir / "logs" / "qemu.log", 64 * 1024);
+    r << "\n== setup log (tail) ==\n" << read_diagnostic_tail(fs::path(root) / "logs" / "provision.log", 64 * 1024);
+    r << "\n== daemon runtime log (tail) ==\n" << read_diagnostic_tail(fs::path(root) / "logs" / "wsm-default-qemu.log", 32 * 1024);
+    r << "\n== serial (tail) ==\n" << read_diagnostic_tail(fs::path(root) / "logs" / "wsm-default-serial.log", 16 * 1024);
+    r << "\n== apps.json ==\n" << read_diagnostic_tail(fs::path(root) / "runtime" / "config" / "apps.json", 32 * 1024);
     char stamp[32]; SYSTEMTIME st; GetLocalTime(&st);
     snprintf(stamp, sizeof(stamp), "%04d%02d%02d-%02d%02d%02d-%03d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
     std::vector<fs::path> locations;

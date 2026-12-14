@@ -435,6 +435,21 @@ int main() {
     CHECK(fs::exists(redirected / "report.txt"));
     { std::ifstream in(redirected / "report.txt"); std::string content; std::getline(in, content); CHECK(content == "setup log content"); }
     CHECK(!write_diagnostic_report({root / "missing-desktop"}, "report.txt", "x", report_path));
+    {
+        const auto log_file = redirected / "diagnostic.log";
+        CHECK(read_diagnostic_tail(log_file, 64) == "(missing)\n");
+        { std::ofstream empty(log_file, std::ios::binary); }
+        CHECK(read_diagnostic_tail(log_file, 64).empty());
+        const std::string sample("a\0b\r\n", 5);
+        { std::ofstream(log_file, std::ios::binary) << sample; }
+        CHECK(read_diagnostic_tail(log_file, 0).empty());
+        CHECK(read_diagnostic_tail(log_file, 64) == sample);
+        CHECK(read_diagnostic_tail(log_file, 5) == sample);
+        CHECK(read_diagnostic_tail(log_file, 4) == sample.substr(1));
+        { std::ofstream(log_file, std::ios::binary) << std::string(128 * 1024, 'x') << sample; }
+        CHECK(read_diagnostic_tail(log_file, 64 * 1024) == std::string(64 * 1024 - sample.size(), 'x') + sample);
+        fs::remove(log_file);
+    }
     const auto programs = root / "start", desktop = root / "desktop";
     fs::create_directories(programs); fs::create_directories(desktop);
     { std::ofstream(programs / "Sketch.lnk") << "existing Windows shortcut";
