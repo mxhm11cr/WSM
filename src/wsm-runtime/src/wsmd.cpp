@@ -1622,6 +1622,24 @@ int main() {
             if (value == "on") { std::filesystem::create_directories(wsm_root + "\\runtime\\config", iec); std::ofstream(marker) << "on\n"; }
             else if (value == "off") std::filesystem::remove(marker, iec);
             resp = value == "on" || value == "off" ? http_response(200, "OK", "{\"ok\":true}") : http_response(400, "Bad Request", "{\"ok\":false}");
+        } else if (method == "GET" && path == "/api/settings/desktop-mode") {
+            resp = http_response(200, "OK", std::string("{\"enabled\":") + (streamer.desktop_mode() ? "true" : "false") + "}");
+        } else if (method == "POST" && path == "/api/settings/desktop-mode") {
+            // The whole macOS screen in one window instead of a Windows window per Mac window.
+            const std::string value = extract_http_body(req);
+            if (value == "on" || value == "off") {
+                streamer.set_desktop_mode(value == "on");
+                resp = http_response(200, "OK", "{\"ok\":true}");
+            } else resp = http_response(400, "Bad Request", "{\"ok\":false}");
+        } else if (method == "POST" && path == "/api/desktop/open") {
+            // Desktop mode's window, started or resumed like an app.
+            std::string start_err;
+            const bool was_running = runtime.status().state == wsm::runtime::RtState::Running;
+            const bool ok = runtime.ensure_running(start_err);
+            if (!was_running || !streamer.watching()) streamer.kick();
+            streamer.show_desktop();
+            resp = ok ? http_response(200, "OK", "{\"ok\":true}")
+                      : http_response(500, "Internal Server Error", "{\"ok\":false,\"error\":\"" + json_escape_str(start_err) + "\"}");
         } else if (method == "GET" && path == "/api/settings/start-menu-folder") {
             resp = http_response(200, "OK", std::string("{\"enabled\":") +
                                  (wsm::runtime::start_menu_folder_enabled() ? "true" : "false") + "}");
@@ -2106,6 +2124,14 @@ int main() {
                      << ",\"height\":" << wins[i].height
                      << ",\"frames\":" << wins[i].frames_presented << "}"
                      << (i + 1 < wins.size() ? "," : "");
+            }
+            // Desktop mode: every Mac app shares the one desktop window; list each app that has a
+            // window there too, so the manager shows it as open (and stops "Opening…").
+            bool first = wins.empty();
+            for (const auto& name : streamer.desktop_app_names()) {
+                body << (first ? "" : ",") << "{\"id\":0,\"pid\":0,\"title\":\"" << json_escape_str(name)
+                     << "\",\"width\":0,\"height\":0,\"frames\":0,\"desktop\":true}";
+                first = false;
             }
             body << "]";
             resp = http_response(200, "OK", body.str());

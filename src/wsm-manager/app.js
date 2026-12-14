@@ -496,7 +496,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshStartMenuFolder(); refreshUiScale(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -768,6 +768,35 @@ $("start-menu-folder-toggle").onclick = async () => {
   b.disabled = false;
   refreshStartMenuFolder();
 };
+async function refreshDesktopMode() {
+  let r;
+  try { r = await api("/api/settings/desktop-mode"); } catch { return; }
+  const b = $("desktop-mode-toggle");
+  b.setAttribute("aria-pressed", String(!!r.enabled)); b.textContent = r.enabled ? "On" : "Off";
+  $("open-desktop").hidden = !r.enabled;
+}
+$("desktop-mode-toggle").onclick = async () => {
+  const b = $("desktop-mode-toggle"); const on = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/desktop-mode", { method: "POST", body: on ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change the setting.", "bad");
+    else toast(on ? "macOS now opens as one desktop window." : "Mac apps open in their own windows again.");
+  } catch { toast("Couldn't change the setting.", "bad"); }
+  b.disabled = false;
+  refreshDesktopMode();
+};
+$("open-desktop").onclick = async () => {
+  const b = $("open-desktop");
+  b.disabled = true;
+  try {
+    const r = await api("/api/desktop/open", { method: "POST" });
+    if (!r.ok) toast(r.error || "Couldn't open the macOS desktop.", "bad");
+  } catch { toast("Couldn't open the macOS desktop.", "bad"); }
+  b.disabled = false;
+};
+refreshDesktopMode();
+
 async function refreshIdleShutdown() {
   let r;
   try { r = await api("/api/settings/idle-shutdown"); } catch { return; }
