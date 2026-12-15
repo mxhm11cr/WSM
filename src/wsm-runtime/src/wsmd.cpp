@@ -971,23 +971,33 @@ int main() {
                     const auto fault = static_cast<wsm::runtime::GpuFault>(runtime.gpu_fault());
                     if (fault == wsm::runtime::GpuFault::DeviceLost) {
                         const std::string lostf = wsm_root + "\\runtime\\config\\gpu-lost";
-                        long long losses = 0, last = 0;
-                        { std::istringstream in(read_file_text(lostf)); in >> losses >> last; }
-                        const long long now_s = static_cast<long long>(time(nullptr));
-                        if (now_s - last > 24 * 3600) losses = 0;
-                        ++losses;
-                        std::ofstream(lostf, std::ios::trunc) << losses << " " << now_s << "\n";
+                        const auto loss = wsm::runtime::count_gpu_loss(read_file_text(lostf),
+                            static_cast<long long>(time(nullptr)), runtime.status().pid);
                         const bool is27 = runtime.is_macos27();
-                        auto action = wsm::runtime::gpu_action(fault, static_cast<int>(losses), is27);
+                        auto action = wsm::runtime::gpu_action(fault, loss.losses, is27);
                         // AMD integrated GPUs lost the device again after every restart in every report
                         // (#169 #184 #218): switch at the first loss instead of minutes more of black windows.
                         static const auto host_gpu = wsm::core::probe_primary_gpu();
                         if (!is27 && host_gpu.vendor_id == 0x1002 && host_gpu.vulkan_integrated)
                             action = wsm::runtime::GpuAction::UseCompatible;
-                        std::ofstream(wsm_root + "\\logs\\runtime.log", std::ios::app)
-                            << "graphics: the GPU lost its device (" << losses << " in a day)\n";
+                        static int stop_failed = 0;
+                        if (loss.counted) {
+                            stop_failed = 0;
+                            std::ofstream(lostf, std::ios::trunc) << wsm::runtime::gpu_losses_text(loss);
+                            std::ofstream(wsm_root + "\\logs\\runtime.log", std::ios::app)
+                                << "graphics: the GPU lost its device (" << loss.losses << " in a day)\n";
+                        }
+                        // Over SSH first, like Settings > Shut down: the power button alone waits on an
+                        // unsaved-document dialog, which nobody can see on a lost GPU, and QEMU was then
+                        // ended by force while macOS wrote its disk (#225).
+                        if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000);
+                        const bool stopped = runtime.shutdown(e);
+                        if (!stopped) {
+                            if (is27 || ++stop_failed < 3) continue;   // ask again at the next check
+                            // macOS hangs: set_graphics ends it by force, before memory runs out.
+                            action = wsm::runtime::GpuAction::UseCompatible;
+                        }
                         if (action == wsm::runtime::GpuAction::RestartOnGpu) {
-                            runtime.shutdown(e);
                             runtime.ensure_running(e);
                             continue;
                         }
@@ -998,13 +1008,9 @@ int main() {
                         }
                         // Not left running on a lost device, whose memory only grows (#225): the
                         // next app opened starts macOS again.
-                        if (action == wsm::runtime::GpuAction::StopMacos || action == wsm::runtime::GpuAction::UseCompatible) {
-                            std::ofstream(wsm_root + "\\logs\\runtime.log", std::ios::app)
-                                << "graphics: macOS shut down: the GPU keeps losing its device\n";
-                            if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000);
-                            runtime.shutdown(e);
-                            continue;
-                        }
+                        std::ofstream(wsm_root + "\\logs\\runtime.log", std::ios::app)
+                            << "graphics: macOS shut down: the GPU keeps losing its device\n";
+                        continue;
                     }
                 }
             }
@@ -1722,7 +1728,8 @@ int main() {
             std::string gfx_err;
             if (want.empty()) gfx_err = "Choose GPU acceleration or compatible graphics.";
             const bool was_running = runtime.status().pid != 0;
-            if (gfx_err.empty() && runtime.set_graphics(want, gfx_err)) {
+            const auto ask_macos = [&] { if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000); };
+            if (gfx_err.empty() && runtime.set_graphics(want, gfx_err, ask_macos)) {
                 if (want == "reims-vgpu") {
                     std::error_code rec;
                     std::filesystem::remove(wsm_root + "\\runtime\\config\\gpu-lost", rec);

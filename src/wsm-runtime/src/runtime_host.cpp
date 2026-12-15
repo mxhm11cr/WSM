@@ -446,7 +446,7 @@ void RuntimeHost::record_graphics_fallback(const std::string& reason) const {
         << "graphics: switched to VMware SVGA (" << reason << ")\n";
 }
 
-bool RuntimeHost::set_graphics(const std::string& mode, std::string& err) {
+bool RuntimeHost::set_graphics(const std::string& mode, std::string& err, const std::function<void()>& ask_macos) {
     if (mode != "reims-vgpu" && mode != "vmware-svga") { err = "Unknown graphics mode."; return false; }
     if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
     if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
@@ -460,6 +460,7 @@ bool RuntimeHost::set_graphics(const std::string& mode, std::string& err) {
     if (pid()) {
         std::string r;
         qmp("{\"execute\":\"cont\"}", r);
+        if (ask_macos) ask_macos();
         if (reims("stop " + vm_) != 0) reims("stop " + vm_ + " --force");
     }
     // reims-ctl makes the OpenCore image again for the other graphics' drivers.
