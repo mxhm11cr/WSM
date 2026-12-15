@@ -135,6 +135,36 @@ bool setup_assistant_card_visible(const uint8_t* rgb, int width, int height) {
     return rgb && detect_white_card(rgb, width, height).valid;
 }
 
+bool recovery_language_continue(const uint8_t* rgb, int width, int height, int& x, int& y) {
+    if (!rgb || width < 960 || height < 540 || std::abs(width / double(height) - 16.0 / 9.0) > 0.02)
+        return false;
+    // Layout of the dark Tahoe Recovery language picker at WSM's 1920x1080 setup resolution.
+    // Require the globe, a blue selection strip surrounded by grey, and the grey Continue arrow.
+    const auto fraction = [&](int left, int top, int right, int bottom, auto matches) {
+        int count = 0;
+        int total = 0;
+        for (int row = top; row < bottom; row += 2)
+            for (int col = left; col < right; col += 2) {
+                const auto* p = rgb + (static_cast<size_t>(row * height / 1080) * width + col * width / 1920) * 3;
+                count += matches(p[0], p[1], p[2]);
+                ++total;
+            }
+        return double(count) / total;
+    };
+    const auto blue = [](int r, int g, int b) { return b > 100 && b > r + 65 && b > g + 40; };
+    const auto dark_grey = [](int r, int g, int b) { return r < 66 && std::abs(r - g) < 4 && std::abs(g - b) < 4; };
+    const auto light_grey = [](int r, int g, int b) { return r > 80 && std::abs(r - g) < 9 && std::abs(g - b) < 9; };
+    const double globe = fraction(914, 308, 1006, 396, blue);
+    const double arrow = fraction(1312, 798, 1342, 825, light_grey);
+    if (globe < 0.25 || globe > 0.65 || fraction(840, 475, 1055, 490, blue) < 0.8 ||
+        fraction(820, 450, 1090, 465, dark_grey) < 0.9 ||
+        fraction(570, 315, 650, 700, dark_grey) < 0.9 || arrow < 0.06 || arrow > 0.25)
+        return false;
+    x = 1326 * width / 1920;
+    y = 810 * height / 1080;
+    return true;
+}
+
 SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, int height) {
     if (!rgb || width < 160 || height < 90) return {};
     constexpr double kMaxError = 1.5;
