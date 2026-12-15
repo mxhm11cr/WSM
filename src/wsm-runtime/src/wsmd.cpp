@@ -40,6 +40,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
+#include "wsm/service_port.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -242,18 +243,6 @@ bool started_alone_from_explorer() {
     HWND console = GetConsoleWindow();
     DWORD ids[4]{};
     return console && IsWindowVisible(console) && GetConsoleProcessList(ids, 4) == 1;
-}
-
-bool service_already_listening() {
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return false;
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(17421);
-    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
-    const bool up = connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0;
-    closesocket(s);
-    return up;
 }
 
 // Value of an HTTP request header (case-insensitive name), or "" when absent.
@@ -715,7 +704,7 @@ int main() {
         return 1;
     }
     if (started_alone_from_explorer()) {
-        if (service_already_listening()) {
+        if (wsm::runtime::service_listening()) {
             wchar_t self[MAX_PATH]{};
             GetModuleFileNameW(nullptr, self, MAX_PATH);
             const auto manager = std::filesystem::path(self).parent_path() / L"WsmManager.exe";
