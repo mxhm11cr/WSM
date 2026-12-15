@@ -91,6 +91,7 @@ private:
     // helpers
     int reims(const std::string& args, std::string* out = nullptr) const;
     bool vm_running() const;
+    bool vm_process_alive() const;
     uint64_t runtime_free_bytes() const;
     bool out_of_space(uint64_t reserve_bytes);
     bool recover_paused_setup_vm();
@@ -110,6 +111,7 @@ private:
     std::string vm_ = "wsm-default";
     int ssh_port_ = 2222;
     int setup_crash_restarts_ = 0;
+    std::atomic<bool> recovery_failed_{false};   // the next retry starts Recovery afresh
     // How many times longer setup's waits are: 4 where the runtime is emulated (arm64 PCs, TCG),
     // which boots and installs macOS several times slower than WHPX; 1 otherwise.
     int slow_ = 1;

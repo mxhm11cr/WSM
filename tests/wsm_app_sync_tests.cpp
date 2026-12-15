@@ -197,6 +197,31 @@ int main() {
     CHECK(qemu_extra_arg("O'Neil") == "'O'\\''Neil'");
     CHECK(qemu_option_path("C:\\Users\\Alice, Smith") == "C:/Users/Alice,, Smith");
     CHECK(payload_extra_args("C:/Users/Alice Smith/payload").find("-drive 'if=none,id=wsmpayload,driver=vvfat,dir=C:/Users/Alice Smith/payload,") == 0);
+    {
+        // vm.toml as reims-ctl writes it. WSM 0.2.7 set the install options without a QMP socket (#259).
+        const std::string vm = "C:\\Users\\Alice Smith\\WSM\\vms\\wsm-default";
+        const std::string sock = "\"unix:C:/Users/Alice Smith/WSM/vms/wsm-default/qmp.sock,server=on,wait=off\"";
+        const std::string install_027 = "extra_args = [\n    \"-set\",\n    \"drive.disk.cache.no-flush=on\",\n]\n";
+        const std::string account_027 = "extra_args = [\n    \"unix:C:/Users/Alice Smith/WSM/vms/wsm-default/wsm-cap.sock,server=on,wait=off\",\n]\n";
+        CHECK(!has_wsm_qmp(install_027, vm)); CHECK(!has_wsm_qmp(account_027, vm)); CHECK(has_wsm_qmp(sock, vm));
+        CHECK(setup_extra_args(install_027 + sock, vm).empty());
+        CHECK(setup_extra_args(account_027 + sock, vm).empty());
+        for (const auto& toml : {std::string("extra_args = []\n"), install_027, sock}) {
+            const auto args = setup_extra_args(toml, vm);
+            CHECK(args.find("cache.no-flush=on") != std::string::npos);
+            CHECK(has_wsm_qmp(args, vm));
+        }
+        // macOS is installed already: the socket is added, but its writes must reach the disk.
+        for (const auto& toml : {account_027, std::string("id=wsmpayload"), account_027 + install_027}) {
+            const auto args = setup_extra_args(toml, vm);
+            CHECK(has_wsm_qmp(args, vm));
+            CHECK(args.find("wsm-cap.sock") != std::string::npos);
+            CHECK(args.find("no-flush") == std::string::npos);
+        }
+        // A runtime moved to another folder: the old socket path doesn't count.
+        CHECK(!setup_extra_args(install_027 + sock, "D:\\WSM\\vms\\wsm-default").empty());
+        CHECK(first_boot_extra_args("D:\\a,b").find("'unix:D:/a,,b/wsm-in.sock,") != std::string::npos);
+    }
     CHECK(setup_memory_mib(16384) == 5120);
     CHECK(setup_memory_mib(8077, "memory_mib = 5120\n") == 5120);
     CHECK(setup_memory_mib(16384, "memory_mib=8192 # existing runtime\n") == 8192);

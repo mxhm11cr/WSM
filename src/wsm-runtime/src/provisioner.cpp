@@ -1,6 +1,7 @@
 #include "wsm/child_processes.hpp"
 #include "wsm/provisioner.hpp"
 #include "wsm/host_probe.hpp"
+#include "wsm/process_identity.hpp"
 #include "wsm/qmp_unix.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
@@ -320,6 +321,13 @@ bool Provisioner::vm_running() const {
     return wsm::core::QmpUnixClient(vm_dir_ + "\\qmp.sock").execute("{\"execute\":\"query-status\"}", resp, 1500);
 }
 
+// QEMU itself, whether or not it answers on WSM's QMP socket.
+bool Provisioner::vm_process_alive() const {
+    std::ifstream f(vm_dir_ + "\\qemu.pid");
+    DWORD pid = 0;
+    return (f >> pid) && process_runs_executable(pid, root_ + "\\runtime\\reims-ctl\\qemu\\current\\bin\\qemu-system-x86_64.exe");
+}
+
 bool Provisioner::recover_paused_setup_vm() {
     std::string response;
     if (!wsm::core::QmpUnixClient(vm_dir_ + "\\qmp.sock").execute("{\"execute\":\"query-status\"}", response, 1500)) return false;
@@ -586,14 +594,33 @@ bool Provisioner::step_create_runtime() {
 void Provisioner::apply_install_io_profile() {
     if (fs::exists(root_ + "\\runtime\\config\\runtime-ready.json") || vm_running()) return;
     const std::string toml = read_all(vm_dir_ + "\\vm.toml");
-    if (toml.find("wsmpayload") != std::string::npos || toml.find("wsm-cap.sock") != std::string::npos) return;
-    if (toml.find("cache.no-flush=on") != std::string::npos) return;
-    reims("set " + vm_ + " --extra-args \"-set drive.disk.l2-cache-size=32M -set drive.disk.cache.no-flush=on" + wsm_base_extra_args(vm_dir_) + "\"");
+    const std::string args = setup_extra_args(toml, vm_dir_);
+    if (args.empty()) return;
+    // A runtime made by WSM 0.2.7 or older and started since the update runs without WSM's QMP
+    // socket: setup took it for stopped and "started" it again for ever (#259). Stop that one.
+    if (!has_wsm_qmp(toml, vm_dir_) && vm_process_alive()) {
+        log("the runtime is running without WSM's QMP socket (made by an older WSM); restarting it");
+        if (reims("stop " + vm_) != 0) reims("stop " + vm_ + " --force");
+    }
+    reims("set " + vm_ + " --extra-args \"" + args + "\"");
 }
 
 bool Provisioner::step_boot_recovery(bool* setup_detected) {
     if (setup_detected) *setup_detected = false;
     set(ProvState::BootingRecovery, 42, "Starting the macOS installer");
+    // Try again after Recovery failed: a fresh start. The same Recovery still shows the screen
+    // setup couldn't get past, or has lost the disks startosinstall unmounted, so every retry
+    // ended the same way (#151, #260). It stays up until now for the diagnostic report.
+    if (recovery_failed_.exchange(false) && vm_running()) {
+        log("retry: restarting the macOS installer from a clean start");
+        // Through QEMU's own quit: a killed QEMU loses the qcow2 index entries it still holds.
+        wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
+        std::string r;
+        q.execute("{\"execute\":\"stop\"}", r, 30000);
+        q.execute("{\"execute\":\"quit\"}", r, 30000);
+        for (int i = 0; i < 60 && vm_process_alive(); ++i) Sleep(1000);
+        if (vm_process_alive()) reims("stop " + vm_ + " --force");
+    }
     apply_install_io_profile();
     if (!vm_running()) {
         std::string out;
@@ -647,6 +674,7 @@ bool Provisioner::step_boot_recovery(bool* setup_detected) {
     if (!open_recovery_terminal()) {
         // An already-installed macOS can finish booting while Recovery Terminal retries run.
         if (detect_installed_macos("post-terminal")) return true;
+        recovery_failed_ = true;
         fail("WSM couldn't take control of the macOS installer.");
         return false;
     }
@@ -871,6 +899,7 @@ bool Provisioner::step_wait_first_boot() {
             fs::create_directories(root_ + "\\logs", ec);
             fs::copy_file(root_ + "\\cache\\tmp\\prov_screen.ppm", root_ + "\\logs\\installer-error-screen.ppm",
                           fs::copy_options::overwrite_existing, ec);
+            recovery_failed_ = true;
             fail("The macOS installer reported an error before first boot. Save a diagnostic report.");
             return false;
         }
@@ -1284,14 +1313,7 @@ bool Provisioner::step_first_boot_setup() {
     // Enable the fast runtime QEMU options immediately before 96% first boot (VNC frame push,
     // 32 MiB qcow2 L2 cache, detect-zeroes, and dedicated input/capture QMP sockets) so apps
     // launch with low latency the instant setup finishes without requiring an extra restart.
-    {
-        std::string d = vm_dir_;
-        for (auto& c : d) if (c == '\\') c = '/';
-        reims("set " + vm_ + " --extra-args \"-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
-              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-in.sock,server=on,wait=off") +
-              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-cap.sock,server=on,wait=off") +
-              wsm_base_extra_args(vm_dir_) + "\"");
-    }
+    reims("set " + vm_ + " --extra-args \"" + first_boot_extra_args(vm_dir_) + "\"");
     std::error_code ec;
     fs::remove_all(dir, ec);   // holds the password in clear text
     if (!ok) { fail(err); return false; }
