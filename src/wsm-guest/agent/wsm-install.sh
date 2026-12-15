@@ -38,7 +38,7 @@ fixup_app() {
     [[ -x "$bin" ]] || sudo chmod a+x "$a"/Contents/MacOS/* 2>/dev/null
     archs=$(lipo -archs "$bin" 2>/dev/null)
     if [[ -n "$archs" && "$archs" != *x86_64* ]]; then
-        echo "ERROR ${a:t:r} is built only for Apple silicon Macs ($archs) and can't run in WSM" >&2
+        echo "ERROR ${a:t:r} is built only for Apple silicon Macs ($archs) and can't run in WSM; download its Intel or Universal version" >&2
         return 2
     fi
     # Apple's own apps (Xcode: a 10 GB bundle whose deep check takes many minutes) are trusted
@@ -176,6 +176,9 @@ for a in ${runnable}; do
     [[ -n "$iconfile" && "$iconfile" != *.icns ]] && iconfile="$iconfile.icns"
     [[ -n "$iconfile" && -f "$a/Contents/Resources/$iconfile" ]] && \
         /usr/bin/sips -s format png "$a/Contents/Resources/$iconfile" --out "$png" >/dev/null 2>&1 || true
+    # Some of Apple's apps ship an empty placeholder .icns (Books: all transparent, 1.8 KB as a
+    # 256 px PNG, #252); their real icon is in the asset catalog, which Finder's icon below draws.
+    [[ -s "$png" ]] && (( $(stat -f %z "$png") < 4096 )) && rm -f "$png"
     # Fall back to Finder's icon for apps using asset catalogs.
     if [[ ! -s "$png" ]]; then
     osascript -l JavaScript - "$a" "$png" >/dev/null 2>&1 <<'JXA' &

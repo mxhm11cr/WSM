@@ -335,6 +335,7 @@ GpuAdapterInfo probe_primary_gpu() {
                             if (chosen == d) chosenProps = p;
                         }
                         info.vulkan_supported = true;
+                        info.vulkan_integrated = chosenProps.deviceType == 1;   // VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
                         info.vulkan_api_major = (chosenProps.apiVersion >> 22) & 0x7Fu;
                         info.vulkan_api_minor = (chosenProps.apiVersion >> 12) & 0x3FFu;
                         info.vulkan_api_patch = chosenProps.apiVersion & 0xFFFu;

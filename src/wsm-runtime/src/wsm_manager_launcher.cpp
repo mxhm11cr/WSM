@@ -142,6 +142,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_controller->put_Bounds(bounds);
             }
             return 0;
+        case WM_SETFOCUS:
+            // Keyboard focus goes on to the page. Without it a screen reader (NVDA) found nothing
+            // to read after switching back to WSM, until OCR clicked into the page (#187).
+            if (g_controller) g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
             mmi->ptMinTrackSize.x = 960;
@@ -232,6 +237,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                             // Transparent WebView so the window's Mica backdrop shows through.
                             ComPtr<ICoreWebView2Controller2> c2;
                             if (SUCCEEDED(g_controller.As(&c2))) c2->put_DefaultBackgroundColor({0, 0, 0, 0});
+                            if (GetFocus() == hwnd) g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                             const bool ready = std::filesystem::exists(wsm::core::resolve_wsm_root() + "\\runtime\\config\\runtime-ready.json");
                             std::wstring url = ready ? L"http://127.0.0.1:17421/" : L"http://127.0.0.1:17421/setup";
                             if (ready && wcsstr(GetCommandLineW(), L"--settings")) url += L"#settings";

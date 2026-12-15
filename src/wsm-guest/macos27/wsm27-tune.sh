@@ -65,3 +65,13 @@ echo "fstab:"; cat /etc/fstab 2>/dev/null
 # Tried and dropped: BootCache prefetch (BootCacheControl, arm64e and 26's x86_64 alike, segfaults on 27;
 # virtio disks also report Solid State, where BootCache does not prefetch), a lower a2x hot threshold
 # (ARM2X86_SLOTS_HOT: no measurable change), cache.no-flush on the host (no measurable change).
+
+# Sign-in reopens whatever was open at the last shutdown (Terminal, Safari, System Information...), each
+# one translated and started while the desktop is still coming up. WSM opens Mac apps itself: don't.
+sudo -u wsm defaults write com.apple.loginwindow TALLogoutSavesState -bool false
+sudo -u wsm defaults write com.apple.loginwindow LoginwindowLaunchesRelaunchApps -bool false
+sudo -u wsm defaults write NSGlobalDomain NSQuitAlwaysKeepsWindows -bool false
+sudo rm -rf /Users/wsm/Library/Saved\ Application\ State/* 2>/dev/null
+# Measured 2026-12-12 on an SSD: WindowServer waits 240 s in IOKitWaitQuiet at every boot, because the
+# translated kernelmanagerd never checks in and the IOKit root stays busy. 26's x86_64 kernelmanagerd in
+# its place makes 27 restart every minute: not used.

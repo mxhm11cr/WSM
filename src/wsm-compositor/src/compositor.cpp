@@ -40,6 +40,7 @@ constexpr UINT WM_WSM_DESTROY          = WM_APP + 2;
 constexpr UINT WM_WSM_QUIT             = WM_APP + 3;
 constexpr UINT WM_WSM_RESCALE          = WM_APP + 4;   // UI scale changed: re-place every window
 constexpr UINT WM_WSM_FULLSCREEN       = WM_APP + 5;   // wParam window id, lParam 1 = on (set_fullscreen)
+constexpr UINT WM_WSM_RESTACK          = WM_APP + 6;   // lParam RestackPayload*, wParam 1 = activate (restack)
 
 std::wstring utf8_to_wide(const std::string& s) {
     if (s.empty()) return {};
@@ -91,6 +92,10 @@ struct WindowEntry {
 struct CreateUpdatePayload {
     proto::WindowDescriptor desc;
     std::string title;
+};
+
+struct RestackPayload {
+    std::vector<uint64_t> ids;   // bottom first
 };
 
 } // namespace
@@ -298,6 +303,44 @@ struct RootlessCompositor::Impl {
     // The runtime makes the Mac window fill its screen while the Windows window is fullscreen
     // and puts it back afterwards (#150): only then is the picture sharp and the right shape.
     // Told outside the lock: the runtime answers by moving windows, which takes it again.
+    // restack: on this thread, as SetWindowPos sends the windows messages that take the lock.
+    void handle_restack(const std::vector<uint64_t>& ids, bool activate) {
+        std::lock_guard<std::recursive_mutex> lock(mutex);
+        auto app_window = [](const WindowEntry& e) {
+            return e.hwnd && !e.menu && !e.fullscreen && IsWindowVisible(e.hwnd) && !IsIconic(e.hwnd);
+        };
+        std::vector<HWND> ours;
+        for (auto& [id, e] : windows) if (app_window(*e)) ours.push_back(e->hwnd);
+        auto is_ours = [&](HWND h) { return std::find(ours.begin(), ours.end(), h) != ours.end(); };
+        auto top_of_ours = [&]() -> HWND {
+            for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) if (is_ours(h)) return h;
+            return nullptr;
+        };
+        // Within one app Windows' own order stands (the window the user picked there).
+        if (HWND top = top_of_ours()) {
+            auto front = windows.find(ids.back());
+            auto shown = hwnd_to_id.find(top);
+            if (front != windows.end() && shown != hwnd_to_id.end()) {
+                auto s = windows.find(shown->second);
+                if (s != windows.end() && s->second->pid == front->second->pid) return;
+            }
+        }
+        HWND last = nullptr;
+        for (uint64_t id : ids) {
+            auto it = windows.find(id);
+            if (it == windows.end() || !app_window(*it->second) || it->second->in_move) continue;
+            HWND h = it->second->hwnd, top = top_of_ours();
+            last = h;
+            if (!top || top == h) continue;
+            // Right above WSM's top window: below whatever Windows window is above that one.
+            HWND after = GetWindow(top, GW_HWNDPREV);
+            if (!after || (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)) after = HWND_TOP;
+            SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
+        HWND fg = GetForegroundWindow();
+        if (activate && last && fg != last && is_ours(fg)) SetForegroundWindow(last);
+    }
+
     void toggle_fullscreen(uint64_t wid) {
         bool now = false;
         if (!toggle_fullscreen_locked(wid, now)) return;
@@ -421,6 +464,10 @@ struct RootlessCompositor::Impl {
                   differs = it != self->windows.end() && !it->second->menu && it->second->hwnd &&
                             it->second->fullscreen != (lParam != 0); }
                 if (differs) self->toggle_fullscreen(static_cast<uint64_t>(wParam));
+                return 0;
+            } else if (msg == WM_WSM_RESTACK) {
+                std::unique_ptr<RestackPayload> p(reinterpret_cast<RestackPayload*>(lParam));
+                self->handle_restack(p->ids, wParam != 0);
                 return 0;
             } else if (msg == WM_WSM_RESCALE) {
                 // Geometry only arrives when a window changes in the runtime: apply the new
@@ -554,7 +601,10 @@ struct RootlessCompositor::Impl {
                     bool drag = DragDetect(hwnd, pt) != FALSE;
                     ev.pressed = 0;
                     self->callbacks.on_mouse_button(ev);
-                    if (drag && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+                    // GetAsyncKeyState reads the physical button; the primary one is the right one
+                    // when the buttons are swapped for left-handed use.
+                    const int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+                    if (drag && (GetAsyncKeyState(primary) & 0x8000))
                         return DefWindowProcW(hwnd, msg, wParam, lParam);   // still held: move the window
                     return 0;
                 }
@@ -712,6 +762,7 @@ struct RootlessCompositor::Impl {
                 return 0;
             }
             case WM_MOUSEWHEEL:
+            case WM_MOUSEHWHEEL:   // touchpad sideways swipe, tilt wheel
                 if (self->callbacks.on_scroll) {
                     proto::InputScrollEvent ev{};
                     ev.window_id = wid;
@@ -719,7 +770,8 @@ struct RootlessCompositor::Impl {
                     ScreenToClient(hwnd, &point);
                     ev.x = point.x; ev.y = point.y;
                     if (!self->map_point(wid, ev.x, ev.y)) return 0;
-                    ev.delta_y = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / static_cast<float>(WHEEL_DELTA);
+                    const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / static_cast<float>(WHEEL_DELTA);
+                    (msg == WM_MOUSEHWHEEL ? ev.delta_x : ev.delta_y) = delta;
                     ev.modifiers = current_modifiers();
                     self->callbacks.on_scroll(ev);
                 }
@@ -878,6 +930,12 @@ float RootlessCompositor::ui_scale() const { return impl_->drawn_scale.load(); }
 
 void RootlessCompositor::set_frame_density(float pixels_per_point) {
     if (pixels_per_point > 0.1f && pixels_per_point < 8.0f) impl_->frame_density.store(pixels_per_point);
+}
+
+void RootlessCompositor::restack(std::vector<uint64_t> bottom_to_top, bool activate) {
+    if (!impl_->control_hwnd || bottom_to_top.empty()) return;
+    auto* p = new RestackPayload{std::move(bottom_to_top)};
+    if (!PostMessageW(impl_->control_hwnd, WM_WSM_RESTACK, activate ? 1 : 0, reinterpret_cast<LPARAM>(p))) delete p;
 }
 
 void RootlessCompositor::set_fullscreen(uint64_t window_id, bool on) {

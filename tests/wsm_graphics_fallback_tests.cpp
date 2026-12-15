@@ -20,6 +20,19 @@ int main() {
     CHECK(gpu_fault_in_log(lost) == GpuFault::DeviceLost);
     CHECK(gpu_fault_in_log(floor) == GpuFault::BelowFloor);
     CHECK(gpu_fault_in_log("Unable to find a Vulkan driver\n") == GpuFault::NoVulkan);
+    // #250: Intel UHD 630's driver faults on a graphics thread and QEMU ends.
+    const std::string crash = "reims-vgpu: rt-diag imageblock first: formats [90, 65] samples 1: 8 bytes\n"
+        "reims-vgpu: exception 0xc0000005 at igvk64.dll+0x5cfab9 (an access violation, a read of 0x0000000000000068), thread 2272; "
+        "the process ends unless a handler takes it\n"
+        "reims-vgpu: exception 0xc0000005 at igvk64.dll+0x5cfab9: called from igvk64.dll+0x5c42dd\n"
+        "reims-vgpu: rt-diag imageblock first: formats [80, 65] samples 1: 8 bytes\n";
+    CHECK(gpu_fault_in_log(crash) == GpuFault::DriverCrash);
+    CHECK(gpu_fault_in_log("reims-vgpu: exception 0xc0000005 at igvk64.dll+0x1: called from x\n") == GpuFault::None);
+    CHECK(gpu_action(GpuFault::DriverCrash, 1, false) == GpuAction::RestartOnGpu);
+    CHECK(gpu_action(GpuFault::DriverCrash, 2, false) == GpuAction::UseCompatible);
+    // #246: GeForce GTX 1070, refused by the translator at start.
+    CHECK(gpu_fault_in_log("reims-vgpu: MTLCreateSystemDefaultDevice: metal2vulkan-runtime refused it (the translator refused it: "
+                           "InvalidDescriptor(DeviceDescription { detail: _ })); refused (rt-refused-translation)\n") == GpuFault::BelowFloor);
     CHECK(gpu_fault_in_log("WHPX: unknown msr 0xe7\nreims-vgpu INFO pool: 16088 MiB\n") == GpuFault::None);
     CHECK(gpu_fault_in_log("") == GpuFault::None);
     CHECK(gpu_fault_in_log(floor + lost) == GpuFault::DeviceLost);   // the newest wins
@@ -30,7 +43,12 @@ int main() {
     CHECK(gpu_action(GpuFault::DeviceLost, 1, false) == GpuAction::RestartOnGpu);
     CHECK(gpu_action(GpuFault::DeviceLost, 2, false) == GpuAction::UseCompatible);
     CHECK(gpu_action(GpuFault::DeviceLost, 1, true) == GpuAction::RestartOnGpu);
-    CHECK(gpu_action(GpuFault::DeviceLost, 2, true) == GpuAction::TellUser);
+    CHECK(gpu_action(GpuFault::DeviceLost, 3, true) == GpuAction::RestartOnGpu);
+    CHECK(gpu_action(GpuFault::DeviceLost, 4, true) == GpuAction::StopMacos);   // never left on a lost GPU (#225)
+    CHECK(!qemu_memory_runaway(2715, 16 * 1024));        // normal
+    CHECK(qemu_memory_runaway(44000, 16 * 1024));        // #225
+    CHECK(!qemu_memory_runaway(20000, 64 * 1024));       // 45% of 64 GB
+    CHECK(qemu_memory_runaway(30000, 64 * 1024));
     CHECK(gpu_action(GpuFault::BelowFloor, 0, false) == GpuAction::UseCompatible);
     CHECK(gpu_action(GpuFault::BelowFloor, 0, true) == GpuAction::TellUser);
     CHECK(gpu_action(GpuFault::NoVulkan, 0, false) == GpuAction::TellUser);

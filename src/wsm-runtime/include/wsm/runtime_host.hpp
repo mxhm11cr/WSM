@@ -24,6 +24,7 @@ struct RtStatus {
     RtState state = RtState::Off;
     uint32_t pid = 0;
     uint64_t working_set_mb = 0;
+    uint64_t private_mb = 0;     // QEMU's own memory (macOS's RAM is mapped apart): what a leak grows
     bool qmp_reachable = false;
 };
 

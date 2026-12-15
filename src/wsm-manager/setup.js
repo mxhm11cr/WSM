@@ -113,6 +113,7 @@ const VIEWS = {
       <button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
       ${e.storage_custom ? `<button class="btn quiet" id="default-storage" type="button">Use default location</button>` : ""}
       ${reuse ? "" : `<button class="btn quiet" id="choose-installer" type="button" title="A macOS offline installer WSM downloaded before, on this PC or another one">Use an installer I already have…</button>`}
+      <button class="btn quiet" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button>
       <p class="lede">Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.</p>
       <p class="fine">By selecting Install you agree to Apple's
         <a href="https://www.apple.com/legal/sla/" target="_blank" rel="noopener">macOS Software License Agreement</a>.
@@ -145,6 +146,17 @@ const VIEWS = {
                       : " An SSD with enough free space makes setup and macOS much faster.");
       document.getElementById("drive-speed").appendChild(box);
     }
+    document.getElementById("open-existing").onclick = async (event) => {
+      event.currentTarget.disabled = true;
+      const result = await api("/api/setup/open-existing", { method: "POST" });
+      if (result.ok) { location.href = "/"; return; }   // the dashboard starts it like an installed runtime
+      event.currentTarget.disabled = false;
+      if (result.error) {
+        let error = document.getElementById("storage-error");
+        if (!error) { error = document.createElement("p"); error.id = "storage-error"; error.className = "err"; pane.appendChild(error); }
+        error.textContent = result.error;
+      }
+    };
     const chooseInstaller = document.getElementById("choose-installer");
     if (chooseInstaller) chooseInstaller.onclick = async (event) => {
       event.currentTarget.disabled = true;
@@ -299,3 +311,21 @@ async function poll() {
   if (s.state && s.state !== "idle" && s.state !== "failed" && s.state !== "ready") { S.accepted = true; go("install"); }
   else go(location.hash === "#done" ? "done" : "welcome");
 })();
+
+// Endless animations pause while the window is hidden or in the background: each animated frame
+// redraws the whole window on the GPU (#247). One-off ones (a page or tile coming in) always run, or
+// the page would stay at their first, invisible frame. Only animations paused here are resumed.
+const motionPaused = new Set();
+function syncMotion() {
+  const still = (document.hidden || !document.hasFocus()) && !document.body.classList.contains("dropping");
+  for (const a of document.getAnimations()) {
+    if (!a.effect || a.effect.getTiming().iterations !== Infinity) continue;
+    if (still && a.playState === "running") { a.pause(); motionPaused.add(a); }
+    else if (!still && motionPaused.delete(a)) a.play();
+  }
+  if (!still) motionPaused.clear();
+}
+addEventListener("focus", syncMotion); addEventListener("blur", syncMotion);
+document.addEventListener("visibilitychange", syncMotion);
+setInterval(syncMotion, 2000);   // animations that started since (a new state, a new tile)
+syncMotion();

@@ -1,17 +1,19 @@
 <p align="center"><img src="assets/branding/wsm-icon.png" width="128" alt="WSM icon"></p>
 <h1 align="center">WSM</h1>
 <p align="center"><strong>Windows Subsystem for macOS</strong><br>Like WSL — but for macOS apps.</p>
-<p align="center"><img src="assets/branding/release-badge.svg" alt="Release 0.2.7"> <img src="assets/branding/platform-badge.svg" alt="Windows x64 and Windows on ARM64"> <img src="assets/branding/runtime-badge.svg" alt="macOS Tahoe"></p>
+<p align="center"><img src="assets/branding/release-badge.svg" alt="Release 0.2.8"> <img src="assets/branding/platform-badge.svg" alt="Windows x64 and Windows on ARM64"> <img src="assets/branding/runtime-badge.svg" alt="macOS Tahoe"></p>
 
-WSM brings macOS applications to your Windows desktop. Inspired by the convenience of WSL, it manages a virtualized macOS runtime in the background and presents supported apps in their own windows alongside your Windows applications.
+WSM brings Mac applications directly to your Windows desktop. Inspired by the app-focused workflow of WSL, it handles macOS setup, startup and background services for you. Open supported Mac apps from WSM, the Start menu or their shortcuts, and use them in individual windows alongside your Windows applications.
 
 After setup, add an app through the WSM library or open a supported Mac installer from File Explorer. WSM integrates app windows with the Windows taskbar, offers Start menu and desktop shortcuts, and provides shared clipboard and Windows drive access. The runtime can pause when idle and resume when needed.
 
-> **Still in development — for users and media:** WSM is not yet fully stable or a finished product. Version 0.2.7 adds an experimental macOS 27 build, iPhones and iPads that connect to macOS by themselves, and fixes for setup stopping at 42 %, WSM not starting on Windows on ARM and black windows on AMD graphics. Version 0.2.6 improved responsiveness with approximately 60 fps app streaming and roughly 30 ms input-to-picture response in development measurements. It adds AMD and Windows-on-ARM support paths and regular iOS Simulator support. Hardware and application compatibility still vary; physical AMD/ARM64 validation remains limited, and software emulation on ARM64 is substantially slower.
+> **Still in development:** WSM 0.2.8 improves experimental macOS 27 startup, Liquid Glass rendering and app window handling, adds 12 interface languages, and includes community fixes for setup, stability, security and shared files. WSM is not yet fully stable: app compatibility and hardware coverage vary. macOS Tahoe remains recommended for Xcode, iOS Simulator and the best overall responsiveness. macOS 27 remains experimental; large-page scrolling and some menus are still slower.
 
 Please search existing [issues](https://github.com/mxhm11cr/WSM/issues) before opening a new one. Add useful details and diagnostics to an existing report when it matches your problem, rather than posting duplicates or repeated requests for updates. This project is still at the beginning: we need time to investigate, test and improve it. Thank you for giving us room to work and helping with clear, respectful reports.
 
-[Download 0.2.7](https://github.com/mxhm11cr/WSM/releases/download/v0.2.7/WSM-Setup-0.2.7.exe) · [Getting started](#getting-started) · [Discord](https://discord.gg/xYSAg4SfAJ) · [Features](#features) · [Screenshots](#screenshots) · [Performance](#performance) · [How it works](#how-it-works) · [FAQ](#faq)
+[Download 0.2.8](https://github.com/mxhm11cr/WSM/releases/download/v0.2.8/WSM-Setup-0.2.8.exe) · [Getting started](#getting-started) · [Discord](https://discord.gg/xYSAg4SfAJ) · [Features](#features) · [Screenshots](#screenshots) · [Performance](#performance) · [How it works](#how-it-works) · [FAQ](#faq)
+
+> **Official downloads only:** get WSM from [this repository's Releases page](https://github.com/mxhm11cr/WSM/releases). Do not download WSM installers or repackaged builds from other websites or mirrors.
 
 ## See it running
 
@@ -53,7 +55,7 @@ https://github.com/user-attachments/assets/dc418428-faef-4d71-acfd-998a7267f0c0
 
 [Watch the full library video](assets/videos/library.mp4)
 
-For a detailed list of changes, see the [WSM 0.2.7 release notes](docs/RELEASE-0.2.7.md).
+For a detailed list of changes, see the [WSM 0.2.8 release notes](docs/RELEASE-0.2.8.md).
 
 ## Features
 
@@ -91,13 +93,13 @@ These allocations are configured in WSM Settings. Leave enough memory and CPU re
 
 ### Windows on ARM64
 
-`WSM-Setup-0.2.7.exe` also installs on Windows on ARM64, including Snapdragon PCs. WSM runs through Windows' x64 emulation, while the x86-64 macOS guest uses QEMU's TCG software CPU emulation. Setup, first boot and CPU-heavy apps can take several times longer than on an x64 PC using WHPX. Graphics-driver availability remains relevant, and the x86-64 guest retains its app-architecture limitations.
+`WSM-Setup-0.2.8.exe` also installs on Windows on ARM64, including Snapdragon PCs. WSM runs through Windows' x64 emulation, while the x86-64 macOS guest uses QEMU's TCG software CPU emulation. Setup, first boot and CPU-heavy apps can take several times longer than on an x64 PC using WHPX. Graphics-driver availability remains relevant, and the x86-64 guest retains its app-architecture limitations.
 
 The AMD/ARM support changes were developer-tested on an Intel PC; real AMD and ARM64 hardware coverage is still being expanded. Include a WSM diagnostic report when reporting a platform-specific failure.
 
 ### Installation
 
-1. Download [WSM-Setup-0.2.7.exe](https://github.com/mxhm11cr/WSM/releases/download/v0.2.7/WSM-Setup-0.2.7.exe).
+1. Download [WSM-Setup-0.2.8.exe](https://github.com/mxhm11cr/WSM/releases/download/v0.2.8/WSM-Setup-0.2.8.exe).
 2. Run the installer and choose where to install WSM.
 3. Open WSM and follow the setup wizard to prepare the macOS runtime.
 4. Add a supported app or choose a built-in app from the library, then launch it from WSM or its shortcut.
@@ -141,6 +143,8 @@ If you kept the runtime, it stays in the WSM folder (`%LOCALAPPDATA%\Programs\WS
 
 ## Performance
 
+In **0.2.8**, the experimental macOS 27 runtime reached its desktop in about **100 seconds** on the tested SSD-equipped PC, compared with **577 seconds** on 0.2.7. SSH and app access became available in about 50 seconds. These are observed results, not guarantees for every PC. The macOS 27 build itself can still take several hours; large-page scrolling remains around 10–15 fps in the measured Safari workload, and some menus can take 2–4 seconds to open. See the [0.2.8 release notes](docs/RELEASE-0.2.8.md) for the measurements and limitations.
+
 The following 0.2.6 development measurements describe the tested rendering/input path, not guaranteed timings for every host or application:
 
 | Measurement | Previous tested path | 0.2.6 |
@@ -170,14 +174,14 @@ These are example measurements, not guaranteed timings or end-to-end latency for
 
 ## How it works
 
-WSM uses a virtualized macOS environment with hardware acceleration. Its host service manages the runtime, tracks macOS windows and forwards their contents and input to individual Windows windows. The manager provides setup and the app library; guest-side services handle application integration and shared resources.
+WSM prepares and starts macOS in the background, then connects its applications to the Windows desktop. The background service tracks Mac windows and delivers their contents and input to individual Windows windows. WSM Manager provides setup, the app library and settings; services inside macOS handle application integration and shared resources. QEMU and the graphics stack provide the underlying runtime, with Windows Hypervisor Platform acceleration on supported x64 PCs and software CPU emulation on Windows on ARM.
 
 ```text
 Windows desktop & WSM Manager
         ↓
 Host service & window compositor
         ↓
-Virtualized macOS runtime & guest services
+Managed macOS runtime & integration services
         ↓
 macOS applications
 ```
@@ -194,9 +198,9 @@ macOS applications
 
 ## FAQ
 
-### Is WSM a virtual machine?
+### How do Mac apps fit into Windows?
 
-WSM uses a virtualized macOS runtime behind the scenes. Its goal is to integrate individual applications into your Windows workflow, rather than require you to work inside a separate desktop.
+WSM manages macOS behind the app windows: setup, startup, background services and desktop integration are handled through WSM. Launch apps from the library, Start menu or shortcuts, use their individual taskbar buttons, and work with Windows files through the shared folders. The WSL-inspired comparison describes this integrated workflow; compatibility still depends on each app and the selected macOS runtime.
 
 ### Will every Mac app work?
 
