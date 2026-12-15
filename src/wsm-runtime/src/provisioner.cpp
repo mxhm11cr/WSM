@@ -382,12 +382,16 @@ bool Provisioner::screen_dump(std::vector<uint8_t>& rgb, int& w, int& h) const {
     return static_cast<size_t>(f.gcount()) == rgb.size();
 }
 
-double Provisioner::screen_fraction_nonblack() const {
-    std::vector<uint8_t> px; int w = 0, h = 0;
-    if (!screen_dump(px, w, h)) return -1;
-    size_t lit = 0, total = static_cast<size_t>(w) * h;
+static double fraction_nonblack(const std::vector<uint8_t>& px) {
+    size_t lit = 0, total = px.size() / 3;
+    if (!total) return 0;
     for (size_t i = 0; i < total; i += 7) if (px[i * 3] + px[i * 3 + 1] + px[i * 3 + 2] > 60) ++lit;
     return static_cast<double>(lit) / (total / 7.0);
+}
+
+double Provisioner::screen_fraction_nonblack() const {
+    std::vector<uint8_t> px; int w = 0, h = 0;
+    return screen_dump(px, w, h) ? fraction_nonblack(px) : -1;
 }
 
 static Verdict read_verdict(const std::vector<uint8_t>& px, int w, int h) {
@@ -504,6 +508,30 @@ bool Provisioner::open_recovery_terminal() {
     wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
     auto dump = [this](std::vector<uint8_t>& p, int& w, int& h) { return screen_dump(p, w, h); };
     for (int attempt = 0; attempt < 4; ++attempt) {
+        std::vector<uint8_t> frame;
+        int w = 0, h = 0, x = 0, y = 0;
+        if (dump(frame, w, h) && recovery_language_continue(frame.data(), w, h, x, y)) {
+            Sleep(1000);
+            if (!dump(frame, w, h) || !recovery_language_continue(frame.data(), w, h, x, y)) continue;
+            log("Recovery language picker detected; continuing with the selected language");
+            if (!q.send_mouse_click(x * 32767 / w, y * 32767 / h)) {
+                log("couldn't click Continue on the Recovery language picker");
+                continue;
+            }
+            int settled = 0;
+            for (int t = 0; t < 30 && settled < 2; ++t) {
+                Sleep(1000);
+                if (!dump(frame, w, h) || recovery_language_continue(frame.data(), w, h, x, y)) {
+                    settled = 0;
+                    continue;
+                }
+                settled = fraction_nonblack(frame) > 0.02 ? settled + 1 : 0;
+            }
+            if (settled < 2) {
+                log("Recovery language picker did not advance, retrying");
+                continue;
+            }
+        }
         q.send_key_qcode("esc");
         Sleep(800);
         if (!q.send_key_combo({"shift", "meta_l", "t"}, 100)) log("couldn't send Recovery Terminal shortcut");

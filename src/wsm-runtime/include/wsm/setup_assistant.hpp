@@ -9,6 +9,9 @@ SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, in
 // Any screen with Setup Assistant's centered white card (also screens and languages without a
 // template). Read-only evidence: never a reason to click.
 bool setup_assistant_card_visible(const uint8_t* rgb, int width, int height);
+// Recognize the Tahoe Recovery language picker with its initial row selected.
+// On success, return the Continue arrow in guest pixel coordinates.
+bool recovery_language_continue(const uint8_t* rgb, int width, int height, int& x, int& y);
 // Read-only states have no safe button and must never result in a mouse click.
 inline bool setup_action_clickable(SetupAssistantStep step) {
     return step != SetupAssistantStep::Unknown && step != SetupAssistantStep::Country && step != SetupAssistantStep::WelcomePending;
