@@ -13,6 +13,7 @@
 //   - Off: after a longer idle period, the runtime shuts down cleanly and its memory is freed.
 //     The next app start boots macOS (cold start).
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -60,7 +61,9 @@ public:
     // Graphics (graphics_fallback.hpp): "reims-vgpu" (GPU acceleration) or "vmware-svga"
     // (compatible, no GPU). Switching stops a running runtime; it starts again on the next app.
     std::string graphics() const;
-    bool set_graphics(const std::string& mode, std::string& err);
+    // ask_macos shuts macOS down over SSH first: the power button alone can wait forever on an
+    // unsaved-document dialog, and QEMU is ended by force when macOS is still up after it.
+    bool set_graphics(const std::string& mode, std::string& err, const std::function<void()>& ask_macos = {});
     // A macOS 27 runtime (it keeps 26's OpenCore image for Recovery): GPU only.
     bool is_macos27() const;
     // The newest GPU fault in the current QEMU log, a wsm::runtime::GpuFault.
