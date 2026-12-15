@@ -25,6 +25,28 @@ inline std::string qemu_option_path(std::string value) {
 inline std::string wsm_base_extra_args(const std::string& vm_dir) {
     return " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(vm_dir) + "/qmp.sock,server=on,wait=off");
 }
+// The runtime's own options, from the 96 % first boot on (RuntimeHost keeps them up to date later).
+inline std::string first_boot_extra_args(const std::string& vm_dir) {
+    const std::string d = qemu_option_path(vm_dir);
+    return "-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
+           " -qmp " + qemu_extra_arg("unix:" + d + "/wsm-in.sock,server=on,wait=off") +
+           " -qmp " + qemu_extra_arg("unix:" + d + "/wsm-cap.sock,server=on,wait=off") +
+           wsm_base_extra_args(vm_dir);
+}
+// Does vm.toml give QEMU the QMP socket WSM talks to? One written by WSM 0.2.7 or older doesn't:
+// reims-ctl made that socket itself then. Without it setup can't see a runtime that is running.
+inline bool has_wsm_qmp(const std::string& toml, const std::string& vm_dir) {
+    return toml.find("unix:" + qemu_option_path(vm_dir) + "/qmp.sock") != std::string::npos;
+}
+// The extra args to set before setup starts the VM, or "" when vm.toml's are right already.
+inline std::string setup_extra_args(const std::string& toml, const std::string& vm_dir) {
+    const bool account_stage = toml.find("wsmpayload") != std::string::npos || toml.find("wsm-cap.sock") != std::string::npos;
+    const bool installing = toml.find("cache.no-flush=on") != std::string::npos;
+    if ((account_stage || installing) && has_wsm_qmp(toml, vm_dir)) return {};
+    // Past the install the disk holds macOS: options that flush, never the install's no-flush.
+    if (account_stage) return first_boot_extra_args(vm_dir);
+    return "-set drive.disk.l2-cache-size=32M -set drive.disk.cache.no-flush=on" + wsm_base_extra_args(vm_dir);
+}
 inline std::string payload_extra_args(const std::string& directory) {
     return "-drive " + qemu_extra_arg("if=none,id=wsmpayload,driver=vvfat,dir=" + qemu_option_path(directory) +
         ",fat-type=16,label=WSMPAYLOAD,read-only=on") +
