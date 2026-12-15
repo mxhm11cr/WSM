@@ -12,6 +12,7 @@
 
 #include "wsm/paths.hpp"
 #include "wsm/runtime_password.hpp"
+#include "wsm/service_port.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -63,23 +64,6 @@ void send_password_result(const wchar_t* action, bool ok, const std::string& val
     g_webview->PostWebMessageAsJson(json.c_str());
 }
 
-bool is_wsmd_listening() {
-    WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    bool ok = false;
-    if (s != INVALID_SOCKET) {
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(17421);
-        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-        ok = (connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-        closesocket(s);
-    }
-    WSACleanup();
-    return ok;
-}
-
 // Wakes (resumes or boots) the macOS runtime through wsmd, so a password change never fails only
 // because the runtime was paused while idle. Waits for wsmd's answer, at most ~3 minutes.
 void wake_runtime() {
@@ -110,8 +94,9 @@ std::wstring exe_dir() {
     return std::filesystem::path(buf).parent_path().wstring();
 }
 
-void ensure_wsmd_running() {
-    if (is_wsmd_listening()) return;
+// False only when wsmd can't run because another program holds its port; the user has been told.
+bool ensure_wsmd_running() {
+    if (wsm::runtime::service_listening()) return true;
     std::wstring wsmd_path = exe_dir() + L"\\wsmd.exe";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -119,12 +104,21 @@ void ensure_wsmd_running() {
     if (CreateProcessW(wsmd_path.c_str(), nullptr, nullptr, nullptr, FALSE,
                        CREATE_NO_WINDOW, nullptr, exe_dir().c_str(), &si, &pi)) {
         CloseHandle(pi.hThread);
+        bool exited = false;
+        for (int i = 0; i < 40 && !exited; ++i) {
+            exited = WaitForSingleObject(pi.hProcess, 80) == WAIT_OBJECT_0;
+            if (wsm::runtime::service_listening()) { exited = false; break; }
+        }
         CloseHandle(pi.hProcess);
-        for (int i = 0; i < 40; ++i) {
-            Sleep(80);
-            if (is_wsmd_listening()) break;
+        if (exited) {
+            const std::wstring conflict = wsm::runtime::port_conflict_message();
+            if (!conflict.empty()) {
+                MessageBoxW(nullptr, conflict.c_str(), L"WSM", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                return false;
+            }
         }
     }
+    return true;
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -167,7 +161,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    ensure_wsmd_running();
+    if (!ensure_wsmd_running()) { CoUninitialize(); return 1; }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
