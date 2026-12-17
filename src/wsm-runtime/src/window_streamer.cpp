@@ -174,6 +174,18 @@ std::string vk_to_qcode(uint32_t vk) {
     if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
     if (vk >= VK_F1 && vk <= VK_F12) return "f" + std::to_string(vk - VK_F1 + 1);
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "kp_" + std::to_string(vk - VK_NUMPAD0);
+    // OEM virtual keys move with the Windows layout (Turkish Q: the key right of M is VK_OEM_2),
+    // while macOS wants the physical key: go through the scan code.
+    if ((vk >= VK_OEM_1 && vk <= VK_OEM_3) || (vk >= VK_OEM_4 && vk <= VK_OEM_8) || vk == VK_OEM_102) {
+        switch (MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) {
+            case 0x0C: return "minus";        case 0x0D: return "equal";
+            case 0x1A: return "bracket_left"; case 0x1B: return "bracket_right";
+            case 0x27: return "semicolon";    case 0x28: return "apostrophe";
+            case 0x29: return "grave_accent"; case 0x2B: return "backslash";
+            case 0x33: return "comma";        case 0x34: return "dot";
+            case 0x35: return "slash";        case 0x56: return "less";
+        }
+    }
     switch (vk) {
         case VK_RETURN: return "ret";       case VK_TAB: return "tab";
         case VK_SPACE: return "spc";        case VK_BACK: return "backspace";
