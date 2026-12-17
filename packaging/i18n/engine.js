@@ -9,6 +9,25 @@
     }
     return maps[loc];
   };
+  // Optional per-language extras (<code>.extra.json): more exact strings, and patterns for text
+  // with numbers in it. A text that matches nothing whole is also tried one sentence at a time.
+  const extras = {};
+  const extraOf = (loc) => {
+    if (!extras[loc]) {
+      const x = EXTRA[loc] || { keys: [], pats: [] };
+      extras[loc] = { map: new Map(x.keys.map(([k, v]) => [k.trim(), v.trim()])), pats: x.pats.map(([p, r]) => [new RegExp(p), r]) };
+    }
+    return extras[loc];
+  };
+  const lookup = (loc, body) => {
+    const m = tableOf(loc), x = extraOf(loc);
+    if (m.has(body)) return m.get(body);
+    if (x.map.has(body)) return x.map.get(body);
+    for (let i = 0; i < PATTERNS.length; i++)
+      if (PATTERNS[i].test(body)) return body.replace(PATTERNS[i], DYNAMIC[loc][i]);
+    for (const [re, r] of x.pats) if (re.test(body)) return body.replace(re, r);
+    return null;
+  };
   let locale = "en";
   const translate = (value) => {
     if (locale === "en" || !TABLES[locale]) return value;
@@ -16,12 +35,24 @@
     const body = value.trim();
     const trailing = body ? value.match(/\s*$/)[0] : "";
     if (!body) return value;
-    const m = tableOf(locale);
-    if (m.has(body)) return leading + m.get(body) + trailing;
-    for (let i = 0; i < PATTERNS.length; i++)
-      if (PATTERNS[i].test(body)) return leading + body.replace(PATTERNS[i], DYNAMIC[locale][i]) + trailing;
+    const whole = lookup(locale, body);
+    if (whole !== null) return leading + whole + trailing;
+    if (EXTRA[locale]) {
+      let hit = false;
+      const parts = body.split(/(\n+|(?<=[.!?])[ ]+)/).map((part, i) => {
+        const text = part.trim();
+        const found = i % 2 || !text ? null : lookup(locale, text);
+        if (found === null) return part;
+        hit = true;
+        return found;
+      });
+      if (hit) return leading + parts.join("") + trailing;
+    }
     return value;
   };
+  // confirm() boxes are not on the page: translate their text too.
+  const nativeConfirm = window.confirm.bind(window);
+  window.confirm = (message) => nativeConfirm(translate(String(message)));
 
   const textSource = new WeakMap();
   const textRendered = new WeakMap();

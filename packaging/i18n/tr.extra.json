@@ -1,0 +1,974 @@
+{
+ "keys": [
+  [
+   "Messages",
+   "Mesajlar"
+  ],
+  [
+   "Activity Monitor",
+   "Etkinlik Monitörü"
+  ],
+  [
+   "Calculator",
+   "Hesap Makinesi"
+  ],
+  [
+   "Calendar",
+   "Takvim"
+  ],
+  [
+   "Notes",
+   "Notlar"
+  ],
+  [
+   "Reminders",
+   "Anımsatıcılar"
+  ],
+  [
+   "Preview",
+   "Önizleme"
+  ],
+  [
+   "Photos",
+   "Fotoğraflar"
+  ],
+  [
+   "Music",
+   "Müzik"
+  ],
+  [
+   "Maps",
+   "Haritalar"
+  ],
+  [
+   "Weather",
+   "Hava Durumu"
+  ],
+  [
+   "Clock",
+   "Saat"
+  ],
+  [
+   "Contacts",
+   "Kişiler"
+  ],
+  [
+   "Shortcuts",
+   "Kestirmeler"
+  ],
+  [
+   "Stickies",
+   "Yapışkan Notlar"
+  ],
+  [
+   "Font Book",
+   "Yazı Tipi Kataloğu"
+  ],
+  [
+   "Script Editor",
+   "Komut Dosyası Düzenleyicisi"
+  ],
+  [
+   "System Information",
+   "Sistem Bilgisi"
+  ],
+  [
+   "Screenshot",
+   "Ekran Resmi"
+  ],
+  [
+   "Podcasts",
+   "Podcast'ler"
+  ],
+  [
+   "Books",
+   "Kitaplar"
+  ],
+  [
+   "Passwords",
+   "Parolalar"
+  ],
+  [
+   "Voice Memos",
+   "Sesli Notlar"
+  ],
+  [
+   "Stocks",
+   "Borsa"
+  ],
+  [
+   "Chess",
+   "Satranç"
+  ],
+  [
+   "Dictionary",
+   "Sözlük"
+  ],
+  [
+   "System Settings",
+   "Sistem Ayarları"
+  ],
+  [
+   "Console",
+   "Konsol"
+  ],
+  [
+   "Disk Utility",
+   "Disk İzlencesi"
+  ],
+  [
+   "General",
+   "Genel"
+  ],
+  [
+   "Performance",
+   "Performans"
+  ],
+  [
+   "Devices & files",
+   "Aygıtlar ve dosyalar"
+  ],
+  [
+   "Updates",
+   "Güncellemeler"
+  ],
+  [
+   "Help",
+   "Yardım"
+  ],
+  [
+   "Settings sections",
+   "Ayar bölümleri"
+  ],
+  [
+   "System applications",
+   "Sistem uygulamaları"
+  ],
+  [
+   "How WSM starts and where your Mac apps show up.",
+   "WSM'nin nasıl başladığı ve Mac uygulamalarınızın nerede görüneceği."
+  ],
+  [
+   "Your Mac, its version and its storage.",
+   "Mac'iniz, sürümü ve depolama alanı."
+  ],
+  [
+   "Memory, processor, screen size and graphics for macOS.",
+   "macOS için bellek, işlemci, ekran boyutu ve grafikler."
+  ],
+  [
+   "iPhone, iPad, Bluetooth and your Windows files.",
+   "iPhone, iPad, Bluetooth ve Windows dosyalarınız."
+  ],
+  [
+   "The password Mac apps ask for.",
+   "Mac uygulamalarının istediği parola."
+  ],
+  [
+   "Keep WSM up to date.",
+   "WSM'yi güncel tutun."
+  ],
+  [
+   "Reports and repairs when something doesn't work.",
+   "Bir şey çalışmadığında raporlar ve onarım."
+  ],
+  [
+   "Start WSM and macOS when you sign in.",
+   "Oturum açtığınızda WSM'yi ve macOS'u başlatır."
+  ],
+  [
+   "Start menu folder",
+   "Başlat menüsü klasörü"
+  ],
+  [
+   "Put Mac apps in a \"WSM Apps\" folder. Search finds them either way.",
+   "Mac uygulamalarını \"WSM Apps\" klasörüne koyar. Arama, onları her iki durumda da bulur."
+  ],
+  [
+   "Free memory when idle",
+   "Boştayken belleği serbest bırak"
+  ],
+  [
+   "Shut macOS down 10 minutes after the last Mac app closes, instead of pausing it.",
+   "Son Mac uygulaması kapandıktan 10 dakika sonra macOS'u duraklatmak yerine kapatır."
+  ],
+  [
+   "The next app takes longer to open.",
+   "Sonraki uygulama daha geç açılır."
+  ],
+  [
+   "Mac app size",
+   "Mac uygulama boyutu"
+  ],
+  [
+   "How big Mac apps and their text appear.",
+   "Mac uygulamalarının ve yazılarının ne kadar büyük görüneceği."
+  ],
+  [
+   "Auto follows Windows.",
+   "Otomatik, Windows'u izler."
+  ],
+  [
+   "How big Mac apps and their text appear. Auto matches Windows' display scaling",
+   "Mac uygulamalarının ve yazılarının ne kadar büyük görüneceği. Otomatik, Windows'un ekran ölçeklemesine uyar"
+  ],
+  [
+   "Auto",
+   "Otomatik"
+  ],
+  [
+   "— same as this PC's screen",
+   "— bu bilgisayarın ekranıyla aynı"
+  ],
+  [
+   "Larger sizes use more of the GPU and CPU while apps are open.",
+   "Büyük boyutlar, uygulamalar açıkken GPU'yu ve işlemciyi daha çok kullanır."
+  ],
+  [
+   "Experimental",
+   "Deneysel"
+  ],
+  [
+   "Experimental.",
+   "Deneysel."
+  ],
+  [
+   "Builds macOS 27 next to this macOS 26: about 30 GB download, 100 GB free space, a few hours.",
+   "macOS 27'yi bu macOS 26'nın yanına kurar: yaklaşık 30 GB indirme, 100 GB boş alan, birkaç saat."
+  ],
+  [
+   "macOS 26 stays until you remove it.",
+   "macOS 26, siz kaldırana kadar durur."
+  ],
+  [
+   "Uses Liberator, free for noncommercial use:",
+   "Liberator kullanır, ticari olmayan kullanım için ücretsiz:"
+  ],
+  [
+   "read its license",
+   "lisansını okuyun"
+  ],
+  [
+   "Build macOS 27",
+   "macOS 27'yi kur"
+  ],
+  [
+   "Remove macOS 26",
+   "macOS 26'yı kaldır"
+  ],
+  [
+   "Repair macOS",
+   "macOS'u onar"
+  ],
+  [
+   "Installs macOS again.",
+   "macOS'u yeniden kurar."
+  ],
+  [
+   "Files in your Windows folders are kept.",
+   "Windows klasörlerinizdeki dosyalar korunur."
+  ],
+  [
+   "Memory and processor",
+   "Bellek ve işlemci"
+  ],
+  [
+   "More memory and cores help large apps such as Xcode.",
+   "Daha fazla bellek ve çekirdek, Xcode gibi büyük uygulamalara yardımcı olur."
+  ],
+  [
+   "More memory and cores help large apps such as Xcode; macOS uses them only while it runs.",
+   "Daha fazla bellek ve çekirdek, Xcode gibi büyük uygulamalara yardımcı olur; macOS bunları yalnızca çalışırken kullanır."
+  ],
+  [
+   "CPU cores",
+   "İşlemci çekirdeği"
+  ],
+  [
+   "Apply",
+   "Uygula"
+  ],
+  [
+   "Mac screen",
+   "Mac ekranı"
+  ],
+  [
+   "The size of macOS' screen.",
+   "macOS ekranının boyutu."
+  ],
+  [
+   "Mac windows can be at most this big.",
+   "Mac pencereleri en fazla bu kadar büyük olabilir."
+  ],
+  [
+   "The size of macOS' screen: Mac windows can be at most this big.",
+   "macOS ekranının boyutu: Mac pencereleri en fazla bu kadar büyük olabilir."
+  ],
+  [
+   "Size",
+   "Boyut"
+  ],
+  [
+   "Graphics",
+   "Grafikler"
+  ],
+  [
+   "Use compatible graphics",
+   "Uyumlu grafikleri kullan"
+  ],
+  [
+   "Use GPU acceleration",
+   "GPU hızlandırmayı kullan"
+  ],
+  [
+   "iPhone, iPad and Bluetooth",
+   "iPhone, iPad ve Bluetooth"
+  ],
+  [
+   "An iPhone or iPad connects to macOS by itself, so Finder and Xcode see it.",
+   "iPhone ya da iPad macOS'a kendiliğinden bağlanır, böylece Finder ve Xcode onu görür."
+  ],
+  [
+   "Disconnect gives it back to Windows until you unplug it.",
+   "Bağlantıyı kes, fişten çekene kadar onu Windows'a geri verir."
+  ],
+  [
+   "A USB Bluetooth adapter (Broadcom) can connect here too.",
+   "Bir USB Bluetooth adaptörü (Broadcom) da buraya bağlanabilir."
+  ],
+  [
+   "No iPhone, iPad or USB Bluetooth adapter found.",
+   "iPhone, iPad ya da USB Bluetooth adaptörü bulunamadı."
+  ],
+  [
+   "Windows drives in macOS",
+   "macOS'taki Windows sürücüleri"
+  ],
+  [
+   "Your drives are in Finder under Windows, with Desktop, Documents and Downloads in the sidebar.",
+   "Sürücüleriniz Finder'da Windows altındadır; Masaüstü, Belgeler ve İndirilenler kenar çubuğunda yer alır."
+  ],
+  [
+   "Drag files from File Explorer onto a Mac app to open them.",
+   "Dosyaları açmak için Dosya Gezgini'nden bir Mac uygulamasının üzerine sürükleyin."
+  ],
+  [
+   "Show in Finder",
+   "Finder'da göster"
+  ],
+  [
+   "No password yet",
+   "Henüz parola yok"
+  ],
+  [
+   "macOS gets its password while WSM sets it up.",
+   "macOS parolasını WSM kurulumu yaparken alır."
+  ],
+  [
+   "Once macOS is installed, you can see and change it here.",
+   "macOS kurulduktan sonra parolayı burada görebilir ve değiştirebilirsiniz."
+  ],
+  [
+   "Type this when a Mac app asks for your password.",
+   "Bir Mac uygulaması parolanızı istediğinde bunu yazın."
+  ],
+  [
+   "8–128 standard printable characters.",
+   "8–128 standart yazdırılabilir karakter."
+  ],
+  [
+   "Checks for updates once a day.",
+   "Güncellemeleri günde bir kez denetler."
+  ],
+  [
+   "Check now",
+   "Şimdi denetle"
+  ],
+  [
+   "Checking for updates…",
+   "Güncellemeler denetleniyor…"
+  ],
+  [
+   "Install updates automatically",
+   "Güncellemeleri otomatik kur"
+  ],
+  [
+   "Only while macOS is shut down.",
+   "Yalnızca macOS kapalıyken."
+  ],
+  [
+   "macOS, your apps and settings stay.",
+   "macOS'unuz, uygulamalarınız ve ayarlarınız korunur."
+  ],
+  [
+   "Collects logs, with your user name and file paths removed.",
+   "Günlükleri toplar; kullanıcı adınız ve dosya yolları çıkarılır."
+  ],
+  [
+   "It installs through winget.",
+   "winget ile kurulur."
+  ],
+  [
+   "Installing the update.",
+   "Güncelleme kuruluyor."
+  ],
+  [
+   "WSM opens again when it's done.",
+   "WSM işlem bitince yeniden açılır."
+  ],
+  [
+   "The update couldn't be started.",
+   "Güncelleme başlatılamadı."
+  ],
+  [
+   ".dmg, .pkg, .zip or .app",
+   ".dmg, .pkg, .zip veya .app"
+  ],
+  [
+   "Builds macOS 27 next to this macOS 26. Takes hours; macOS restarts a few times.",
+   "macOS 27'yi bu macOS 26'nın yanına kurar. Saatler sürer; macOS birkaç kez yeniden başlar."
+  ],
+  [
+   "Deletes macOS 26, which macOS 27 was built from.",
+   "macOS 27'nin kurulduğu macOS 26'yı siler."
+  ],
+  [
+   "Recovery stays.",
+   "Recovery korunur."
+  ],
+  [
+   "Memory for macOS",
+   "macOS için bellek"
+  ],
+  [
+   "CPU cores for macOS",
+   "macOS için işlemci çekirdeği"
+  ],
+  [
+   "Mac screen size",
+   "Mac ekran boyutu"
+  ],
+  [
+   "macOS setup needs attention · save a diagnostic report in Settings",
+   "macOS kurulumu ilgi gerektiriyor · Ayarlar'da bir tanılama raporu kaydedin"
+  ],
+  [
+   "Couldn't change the Mac screen size.",
+   "Mac ekran boyutu değiştirilemedi."
+  ],
+  [
+   "Couldn't change the graphics.",
+   "Grafikler değiştirilemedi."
+  ],
+  [
+   "Couldn't change the runtime's resources.",
+   "Çalışma ortamının kaynakları değiştirilemedi."
+  ],
+  [
+   "Couldn't change the setting.",
+   "Ayar değiştirilemedi."
+  ],
+  [
+   "Couldn't change the size.",
+   "Boyut değiştirilemedi."
+  ],
+  [
+   "Couldn't change the update setting.",
+   "Güncelleme ayarı değiştirilemedi."
+  ],
+  [
+   "Couldn't open Finder.",
+   "Finder açılamadı."
+  ],
+  [
+   "Couldn't start building macOS 27.",
+   "macOS 27'nin kurulumu başlatılamadı."
+  ],
+  [
+   "Couldn't start removing macOS 26.",
+   "macOS 26'nın kaldırılması başlatılamadı."
+  ],
+  [
+   "Compatible graphics are on.",
+   "Uyumlu grafikler açık."
+  ],
+  [
+   "GPU acceleration is on.",
+   "GPU hızlandırma açık."
+  ],
+  [
+   "GPU acceleration.",
+   "GPU hızlandırma."
+  ],
+  [
+   "Compatible graphics: every app shows, but without GPU acceleration (slower, no 3D or WebGL).",
+   "Uyumlu grafikler: her uygulama görünür, ancak GPU hızlandırma olmadan (daha yavaş, 3D ya da WebGL yok)."
+  ],
+  [
+   "WSM switched to them because the GPU stopped drawing twice.",
+   "GPU iki kez çizimi durdurduğu için WSM bunlara geçti."
+  ],
+  [
+   "WSM switched to them because this GPU lacks Vulkan features WSM's GPU acceleration needs.",
+   "Bu GPU, WSM'nin GPU hızlandırmasının gereksindiği Vulkan özelliklerinden yoksun olduğu için WSM bunlara geçti."
+  ],
+  [
+   "macOS 27 needs it.",
+   "macOS 27 buna ihtiyaç duyar."
+  ],
+  [
+   "If Mac windows stay black, compatible graphics draw them without the GPU (slower, no 3D).",
+   "Mac pencereleri siyah kalırsa uyumlu grafikler onları GPU olmadan çizer (daha yavaş, 3D yok)."
+  ],
+  [
+   "The GPU stopped drawing today and WSM restarted macOS.",
+   "GPU bugün çizimi durdurdu ve WSM macOS'u yeniden başlattı."
+  ],
+  [
+   "The GPU stopped drawing today and WSM restarted macOS; if it happens again, WSM switches to compatible graphics.",
+   "GPU bugün çizimi durdurdu ve WSM macOS'u yeniden başlattı; yeniden olursa WSM uyumlu grafiklere geçer."
+  ],
+  [
+   "Mac apps are moving back next to Windows apps.",
+   "Mac uygulamaları Windows uygulamalarının yanına geri taşınıyor."
+  ],
+  [
+   "Mac apps are moving to the WSM Apps folder.",
+   "Mac uygulamaları WSM Apps klasörüne taşınıyor."
+  ],
+  [
+   "Restart macOS now to use the new resources?",
+   "Yeni kaynakları kullanmak için macOS şimdi yeniden başlatılsın mı?"
+  ],
+  [
+   "Restart macOS now to use the new screen size?",
+   "Yeni ekran boyutunu kullanmak için macOS şimdi yeniden başlatılsın mı?"
+  ],
+  [
+   "Open Mac apps will close.",
+   "Açık Mac uygulamaları kapanacak."
+  ],
+  [
+   "Shut down macOS?",
+   "macOS kapatılsın mı?"
+  ],
+  [
+   "Saved.",
+   "Kaydedildi."
+  ],
+  [
+   "The new resources apply the next time macOS starts.",
+   "Yeni kaynaklar macOS'un bir sonraki başlatılışında uygulanır."
+  ],
+  [
+   "The new screen size applies the next time macOS starts.",
+   "Yeni ekran boyutu macOS'un bir sonraki başlatılışında uygulanır."
+  ],
+  [
+   "macOS is restarting with the new resources.",
+   "macOS yeni kaynaklarla yeniden başlatılıyor."
+  ],
+  [
+   "macOS is restarting with the new screen size.",
+   "macOS yeni ekran boyutuyla yeniden başlatılıyor."
+  ],
+  [
+   "Switch to compatible graphics?",
+   "Uyumlu grafiklere geçilsin mi?"
+  ],
+  [
+   "macOS restarts and open Mac apps close.",
+   "macOS yeniden başlar ve açık Mac uygulamaları kapanır."
+  ],
+  [
+   "Apps draw without the GPU: slower, and 3D, maps and WebGL may not show.",
+   "Uygulamalar GPU olmadan çizilir: daha yavaştır ve 3D, haritalar ile WebGL görünmeyebilir."
+  ],
+  [
+   "Turn GPU acceleration back on?",
+   "GPU hızlandırma yeniden açılsın mı?"
+  ],
+  [
+   "Build macOS 27?",
+   "macOS 27 kurulsun mu?"
+  ],
+  [
+   "WSM downloads Apple's macOS 27.2 (27 GB) and Liberator inside macOS 26 and builds macOS 27 next to it.",
+   "WSM, Apple'ın macOS 27.2'sini (27 GB) ve Liberator'ı macOS 26'nın içine indirir ve macOS 27'yi onun yanına kurar."
+  ],
+  [
+   "It takes a few hours; macOS restarts a few times and Mac apps are slow meanwhile.",
+   "Birkaç saat sürer; macOS birkaç kez yeniden başlar ve bu sırada Mac uygulamaları yavaştır."
+  ],
+  [
+   "macOS 27 needs GPU acceleration.",
+   "macOS 27, GPU hızlandırma gerektirir."
+  ],
+  [
+   "macOS 26 and its files stay.",
+   "macOS 26 ve dosyaları korunur."
+  ],
+  [
+   "If the build stops, macOS 26 keeps working.",
+   "Kurulum durursa macOS 26 çalışmaya devam eder."
+  ],
+  [
+   "Liberator is made by nullmoth and is free for noncommercial use only (PolyForm Noncommercial License 1.0.0).",
+   "Liberator nullmoth tarafından yapılmıştır ve yalnızca ticari olmayan kullanım için ücretsizdir (PolyForm Noncommercial License 1.0.0)."
+  ],
+  [
+   "WSM downloads it from its official release and checks it.",
+   "WSM onu resmî sürümünden indirir ve doğrular."
+  ],
+  [
+   "Do you accept Liberator's license?",
+   "Liberator'ın lisansını kabul ediyor musunuz?"
+  ],
+  [
+   "Remove macOS 26?",
+   "macOS 26 kaldırılsın mı?"
+  ],
+  [
+   "Files you kept in macOS 26 are deleted, and you can't start macOS 26 again without reinstalling.",
+   "macOS 26'da tuttuğunuz dosyalar silinir ve yeniden kurmadan macOS 26'yı bir daha başlatamazsınız."
+  ],
+  [
+   "macOS 27, its apps and files stay, and so does Recovery.",
+   "macOS 27, uygulamaları ve dosyaları ile Recovery korunur."
+  ],
+  [
+   "Removing macOS 26…",
+   "macOS 26 kaldırılıyor…"
+  ],
+  [
+   "This takes a few minutes.",
+   "Bu birkaç dakika sürer."
+  ],
+  [
+   "Building macOS 27…",
+   "macOS 27 kuruluyor…"
+  ],
+  [
+   "Removed.",
+   "Kaldırıldı."
+  ],
+  [
+   "macOS 27 is built and starts by itself.",
+   "macOS 27 kuruldu ve kendiliğinden başlar."
+  ],
+  [
+   "It stays: this runtime can't start Recovery without it.",
+   "Kalır: bu çalışma ortamı onsuz Recovery'yi başlatamaz."
+  ],
+  [
+   "You can close this window; WSM carries on.",
+   "Bu pencereyi kapatabilirsiniz; WSM devam eder."
+  ],
+  [
+   "macOS shuts down and WSM closes during the update.",
+   "Güncelleme sırasında macOS kapanır ve WSM kapanır."
+  ],
+  [
+   "Save your work in Mac apps first.",
+   "Önce Mac uygulamalarındaki çalışmanızı kaydedin."
+  ],
+  [
+   "Recommended on this PC: shut macOS down 10 minutes after the last Mac app closes, instead of pausing it.",
+   "Bu bilgisayarda önerilir: son Mac uygulaması kapandıktan 10 dakika sonra macOS'u duraklatmak yerine kapatın."
+  ],
+  [
+   "Gives its memory back to Windows; the next app takes longer to open.",
+   "Belleğini Windows'a geri verir; sonraki uygulama daha geç açılır."
+  ],
+  [
+   "Choose storage location…",
+   "Depolama konumunu seç…"
+  ],
+  [
+   "An SSD with enough free space makes setup and macOS much faster.",
+   "Yeterli boş alanı olan bir SSD, kurulumu ve macOS'u çok daha hızlı yapar."
+  ],
+  [
+   "Hard disk (slow)",
+   "Sabit disk (yavaş)"
+  ],
+  [
+   "NVMe SSD (fast)",
+   "NVMe SSD (hızlı)"
+  ],
+  [
+   "USB drive (slow)",
+   "USB sürücü (yavaş)"
+  ],
+  [
+   "A macOS runtime made by WSM before: moved from another PC or drive, or a backup",
+   "WSM'nin daha önce oluşturduğu bir macOS çalışma ortamı: başka bir bilgisayardan ya da sürücüden taşınmış veya bir yedek"
+  ],
+  [
+   "This PC has an ARM processor.",
+   "Bu bilgisayarda bir ARM işlemci var."
+  ],
+  [
+   "Windows can't run Intel macOS directly on it, so WSM emulates the processor: setup takes several hours and apps run several times slower than on an Intel or AMD PC.",
+   "Windows, Intel macOS'u üzerinde doğrudan çalıştıramaz; bu yüzden WSM işlemciyi taklit eder: kurulum birkaç saat sürer ve uygulamalar Intel ya da AMD bilgisayardakinden birkaç kat yavaş çalışır."
+  ],
+  [
+   "WSM couldn't change its storage location.",
+   "WSM depolama konumunu değiştiremedi."
+  ]
+ ],
+ "pats": [
+  [
+   "^Messages (\\d[\\d.]*)$",
+   "Mesajlar $1"
+  ],
+  [
+   "^Activity\\ Monitor (\\d[\\d.]*)$",
+   "Etkinlik Monitörü $1"
+  ],
+  [
+   "^Calculator (\\d[\\d.]*)$",
+   "Hesap Makinesi $1"
+  ],
+  [
+   "^Calendar (\\d[\\d.]*)$",
+   "Takvim $1"
+  ],
+  [
+   "^Notes (\\d[\\d.]*)$",
+   "Notlar $1"
+  ],
+  [
+   "^Reminders (\\d[\\d.]*)$",
+   "Anımsatıcılar $1"
+  ],
+  [
+   "^Preview (\\d[\\d.]*)$",
+   "Önizleme $1"
+  ],
+  [
+   "^Photos (\\d[\\d.]*)$",
+   "Fotoğraflar $1"
+  ],
+  [
+   "^Music (\\d[\\d.]*)$",
+   "Müzik $1"
+  ],
+  [
+   "^Maps (\\d[\\d.]*)$",
+   "Haritalar $1"
+  ],
+  [
+   "^Weather (\\d[\\d.]*)$",
+   "Hava Durumu $1"
+  ],
+  [
+   "^Clock (\\d[\\d.]*)$",
+   "Saat $1"
+  ],
+  [
+   "^Contacts (\\d[\\d.]*)$",
+   "Kişiler $1"
+  ],
+  [
+   "^Shortcuts (\\d[\\d.]*)$",
+   "Kestirmeler $1"
+  ],
+  [
+   "^Stickies (\\d[\\d.]*)$",
+   "Yapışkan Notlar $1"
+  ],
+  [
+   "^Font\\ Book (\\d[\\d.]*)$",
+   "Yazı Tipi Kataloğu $1"
+  ],
+  [
+   "^Script\\ Editor (\\d[\\d.]*)$",
+   "Komut Dosyası Düzenleyicisi $1"
+  ],
+  [
+   "^System\\ Information (\\d[\\d.]*)$",
+   "Sistem Bilgisi $1"
+  ],
+  [
+   "^Screenshot (\\d[\\d.]*)$",
+   "Ekran Resmi $1"
+  ],
+  [
+   "^Podcasts (\\d[\\d.]*)$",
+   "Podcast'ler $1"
+  ],
+  [
+   "^Books (\\d[\\d.]*)$",
+   "Kitaplar $1"
+  ],
+  [
+   "^Passwords (\\d[\\d.]*)$",
+   "Parolalar $1"
+  ],
+  [
+   "^Voice\\ Memos (\\d[\\d.]*)$",
+   "Sesli Notlar $1"
+  ],
+  [
+   "^Stocks (\\d[\\d.]*)$",
+   "Borsa $1"
+  ],
+  [
+   "^Chess (\\d[\\d.]*)$",
+   "Satranç $1"
+  ],
+  [
+   "^Dictionary (\\d[\\d.]*)$",
+   "Sözlük $1"
+  ],
+  [
+   "^System\\ Settings (\\d[\\d.]*)$",
+   "Sistem Ayarları $1"
+  ],
+  [
+   "^Console (\\d[\\d.]*)$",
+   "Konsol $1"
+  ],
+  [
+   "^Disk\\ Utility (\\d[\\d.]*)$",
+   "Disk İzlencesi $1"
+  ],
+  [
+   "^(.+) — sharp \\(Retina\\) on 4K screens$",
+   "$1 — 4K ekranlarda keskin (Retina)"
+  ],
+  [
+   "^(.+) \\(default\\) — same as this PC's screen$",
+   "$1 (varsayılan) — bu bilgisayarın ekranıyla aynı"
+  ],
+  [
+   "^(.+) \\(default\\)$",
+   "$1 (varsayılan)"
+  ],
+  [
+   "^([\\d.,]+) GB in use of ([\\d.,]+) GB$",
+   "$2 GB içinden $1 GB kullanımda"
+  ],
+  [
+   "^The runtime is on a hard disk \\((.+?)\\)\\. Mac apps start much faster from an SSD\\.$",
+   "Çalışma ortamı bir sabit diskte ($1). Mac uygulamaları SSD'den çok daha hızlı başlar."
+  ],
+  [
+   "^The runtime is on (.+?) \\(NVMe SSD\\)\\.$",
+   "Çalışma ortamı $1 sürücüsünde (NVMe SSD)."
+  ],
+  [
+   "^The runtime is on (.+?) \\(USB drive\\)\\.$",
+   "Çalışma ortamı $1 sürücüsünde (USB sürücü)."
+  ],
+  [
+   "^The runtime is on (.+?)\\.$",
+   "Çalışma ortamı $1 sürücüsünde."
+  ],
+  [
+   "^Mac apps are on a hard disk \\((.+?)\\), so they'll start slowly\\. An SSD makes them start in seconds\\.$",
+   "Mac uygulamaları bir sabit diskte ($1), bu yüzden yavaş başlar. SSD ile saniyeler içinde açılırlar."
+  ],
+  [
+   "^This PC has (\\d+) GB of memory and (\\d+) logical cores\\.$",
+   "Bu bilgisayarda $1 GB bellek ve $2 mantıksal çekirdek var."
+  ],
+  [
+   "^This PC's screen is (\\d+) × (\\d+)\\.$",
+   "Bu bilgisayarın ekranı $1 × $2."
+  ],
+  [
+   "^\\((\\d+)% on this PC\\)\\.$",
+   "(bu bilgisayarda %$1)."
+  ],
+  [
+   "^Up to (\\d+) GB while Mac apps are open$",
+   "Mac uygulamaları açıkken en fazla $1 GB"
+  ],
+  [
+   "^GPU acceleration on ([^.]+)\\.$",
+   "$1 üzerinde GPU hızlandırma."
+  ],
+  [
+   "^Bluetooth adapter · ([0-9a-f]{4}:[0-9a-f]{4}) · in macOS$",
+   "Bluetooth adaptörü · $1 · macOS'ta"
+  ],
+  [
+   "^Bluetooth adapter · ([0-9a-f]{4}:[0-9a-f]{4})$",
+   "Bluetooth adaptörü · $1"
+  ],
+  [
+   "^iPhone or iPad · ([0-9a-f]{4}:[0-9a-f]{4}) · in macOS$",
+   "iPhone ya da iPad · $1 · macOS'ta"
+  ],
+  [
+   "^iPhone or iPad · ([0-9a-f]{4}:[0-9a-f]{4})$",
+   "iPhone ya da iPad · $1"
+  ],
+  [
+   "^Apple device · ([0-9a-f]{4}:[0-9a-f]{4}) · in macOS$",
+   "Apple aygıtı · $1 · macOS'ta"
+  ],
+  [
+   "^Apple device · ([0-9a-f]{4}:[0-9a-f]{4})$",
+   "Apple aygıtı · $1"
+  ],
+  [
+   "^Update to (.+)$",
+   "$1 sürümüne güncelle"
+  ],
+  [
+   "^Up to date\\. Last checked (.+)\\.$",
+   "Güncel. Son denetim: $1."
+  ],
+  [
+   "^Install WSM (.+) now\\?$",
+   "WSM $1 şimdi kurulsun mu?"
+  ],
+  [
+   "^Installing WSM (.+)… WSM closes and opens again\\.$",
+   "WSM $1 kuruluyor… WSM kapanır ve yeniden açılır."
+  ],
+  [
+   "^Installing the runtime · (\\d+)%$",
+   "Çalışma ortamı kuruluyor · %$1"
+  ],
+  [
+   "^Building macOS 27, step (\\d+) of (\\d+): (.+)…$",
+   "macOS 27 kuruluyor, adım $1/$2: $3…"
+  ],
+  [
+   "^WSM gives the (\\d+) GB back to Windows the next time no Mac app is open\\.$",
+   "WSM, hiçbir Mac uygulaması açık olmadığında bir sonraki sefer $1 GB'ı Windows'a geri verir."
+  ],
+  [
+   "^macOS 27 was built from macOS 26, which still takes (\\d+) GB\\.$",
+   "macOS 27, hâlâ $1 GB yer kaplayan macOS 26'dan kuruldu."
+  ],
+  [
+   "^The build stopped at \"(.*?)\": (.*) macOS 26 keeps working\\. Try again carries on from this step\\.$",
+   "Kurulum \"$1\" adımında durdu: $2 macOS 26 çalışmaya devam eder. Yeniden dene, bu adımdan devam eder."
+  ],
+  [
+   "^(.+) is a hard disk\\. Setup takes about twice as long on it, and Mac apps open noticeably slower afterwards\\.$",
+   "$1 bir sabit disk. Kurulum üzerinde yaklaşık iki kat uzun sürer ve Mac uygulamaları sonrasında belirgin şekilde daha yavaş açılır."
+  ],
+  [
+   "^(.+) is a USB drive\\. Setup takes about twice as long on it, and Mac apps open noticeably slower afterwards\\.$",
+   "$1 bir USB sürücü. Kurulum üzerinde yaklaşık iki kat uzun sürer ve Mac uygulamaları sonrasında belirgin şekilde daha yavaş açılır."
+  ],
+  [
+   "^(.+) is an NVMe SSD with (.+) free: choose a folder there with \"Choose storage location…\" for the fastest setup\\.$",
+   "$1 bir NVMe SSD ve $2 boş alanı var: en hızlı kurulum için \"Depolama konumunu seç…\" ile orada bir klasör seçin."
+  ],
+  [
+   "^(.+) is an SSD with (.+) free: choose a folder there with \"Choose storage location…\" for the fastest setup\\.$",
+   "$1 bir SSD ve $2 boş alanı var: en hızlı kurulum için \"Depolama konumunu seç…\" ile orada bir klasör seçin."
+  ],
+  [
+   "^There isn't enough free space on (.+?): setup needs about (.+?) and (.+?) is free\\. Free some space or choose another storage location\\.$",
+   "$1 üzerinde yeterli boş alan yok: kurulum yaklaşık $2 gerektiriyor ve $3 boş. Yer açın ya da başka bir depolama konumu seçin."
+  ]
+ ]
+}
