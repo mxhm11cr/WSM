@@ -521,6 +521,9 @@ bool Provisioner::open_recovery_terminal() {
             if (guest_shell("true") && wait_verdict(this, dump, 30, nullptr) == Verdict::Green) return true;
         }
         log("Terminal not confirmed, retrying");
+        // Fresh Recovery can sit on the language picker (issue #260); Return accepts English.
+        // Once only: later it could hit the Recovery menu, which Esc backs out of.
+        if (attempt == 0) { q.send_key_qcode("ret"); Sleep(15000); }
         q.send_key_qcode("esc");
         Sleep(5000);
     }
