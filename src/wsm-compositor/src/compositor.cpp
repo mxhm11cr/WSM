@@ -582,11 +582,18 @@ struct RootlessCompositor::Impl {
                     return 0;
                 }
                 if (wParam == HTCAPTION && self->callbacks.on_mouse_button) {
-                    // The press goes to the app at once (a toolbar button reacts on press, not
-                    // after the release). Windows' drag detection then decides: the mouse moved
-                    // past the drag threshold -> release in the app, native Windows move
-                    // (instant); released in place -> the release goes to the app (a click).
+                    // Decide drag vs. click before forwarding to macOS: sending mouse-down to
+                    // the guest first let macOS start dragging the window inside its own screen
+                    // at the same time Windows moved the host HWND.
                     POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                    bool drag = DragDetect(hwnd, pt) != FALSE;
+                    // GetAsyncKeyState reads the physical button; the primary one is the right one
+                    // when the buttons are swapped for left-handed use.
+                    const int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+                    if (drag && (GetAsyncKeyState(primary) & 0x8000))
+                        return DefWindowProcW(hwnd, msg, wParam, lParam);   // still held: move the window
+                    // Released without dragging: forward the click to the app so title-bar
+                    // buttons, tabs and fields still respond normally.
                     POINT cpt = pt;
                     ScreenToClient(hwnd, &cpt);
                     self->map_point(wid, cpt.x, cpt.y);
@@ -598,14 +605,8 @@ struct RootlessCompositor::Impl {
                     ev.modifiers = current_modifiers();
                     ev.pressed = 1;
                     self->callbacks.on_mouse_button(ev);
-                    bool drag = DragDetect(hwnd, pt) != FALSE;
                     ev.pressed = 0;
                     self->callbacks.on_mouse_button(ev);
-                    // GetAsyncKeyState reads the physical button; the primary one is the right one
-                    // when the buttons are swapped for left-handed use.
-                    const int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
-                    if (drag && (GetAsyncKeyState(primary) & 0x8000))
-                        return DefWindowProcW(hwnd, msg, wParam, lParam);   // still held: move the window
                     return 0;
                 }
                 break;

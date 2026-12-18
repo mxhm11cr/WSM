@@ -2046,22 +2046,25 @@ int WindowStreamer::hit_caption(uint64_t window_id, int x, int y) {
         }
     }
     if (!app_layer(g.layer)) return 0;
+    std::lock_guard<std::mutex> lk(frame_mu_);
+    auto it = frames_by_win_.find(g.wid);
+    if (it == frames_by_win_.end() || g.w <= 0 || g.h <= 0 || it->second.px.empty()) return 0;
+    const Frame& f = it->second;
+    const int px = std::clamp(x * f.w / g.w, 0, f.w - 1);
+    const int py = std::clamp(y * f.h / g.h, 0, f.h - 1);
     // macOS's yellow button minimizes the Windows window (in the runtime it would hide the
     // window in the Dock, which nobody can see); green toggles host fullscreen without
     // creating a hidden macOS Space. Red goes to the app and closes its window properly.
-    auto close_to = [&](int cx, int cy) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= 81; };
+    auto close_to = [&](int cx, int cy) { return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= 81; };
     if (close_to(g.min_x, g.min_y)) return 8;    // HTMINBUTTON
     if (close_to(g.zoom_x, g.zoom_y)) return 9;  // HTMAXBUTTON: host fullscreen
-    if (y < 0 || y >= 52 || x < 80) return 0;   // title band; traffic lights excluded
-    std::lock_guard<std::mutex> lk(frame_mu_);
-    auto it = frames_by_win_.find(g.wid);
-    if (it == frames_by_win_.end()) return 0;
-    const Frame& f = it->second;
-    if (x >= f.w - 8 || y >= f.h) return 0;
-    // The bar can be grabbed wherever nothing sharp is drawn: plain title bar, Safari's glass
-    // toolbar with a gradient behind it, or the title text. A click there that doesn't move the
-    // window is handed to the app (compositor), so buttons and fields on the bar still work.
-    const uint8_t* c = &f.px[(static_cast<size_t>(y) * f.w + x) * 4];
+    if (y < 0 || y >= 52 || x < 80 || x >= g.w - 8) return 0;   // title band; traffic lights excluded
+    // Top window-chrome strip: always draggable on Windows even over rich content such as
+    // maps, photos or Tahoe Liquid Glass toolbars. Plain clicks still go to the app.
+    if (y < 24) return 2;  // HTCAPTION
+    // Lower toolbar band (24..52): grab wherever nothing sharp is drawn (plain title bar,
+    // glass toolbar or window title text) while leaving buttons and drag-able tabs to macOS.
+    const uint8_t* c = &f.px[(static_cast<size_t>(py) * f.w + px) * 4];
     auto px_at = [&](int xx, int yy) { return &f.px[(static_cast<size_t>(yy) * f.w + xx) * 4]; };
     auto diff = [](const uint8_t* a, const uint8_t* b) {
         return std::max(std::abs(a[0] - b[0]), std::max(std::abs(a[1] - b[1]), std::abs(a[2] - b[2])));
@@ -2069,10 +2072,10 @@ int WindowStreamer::hit_caption(uint64_t window_id, int x, int y) {
     // 1. Smooth: no edge between neighbouring pixels (icons, glyphs and outlines have edges).
     bool smooth = true;
     for (int dy = -5; dy <= 5 && smooth; ++dy) {
-        int yy = y + dy;
+        int yy = py + dy;
         if (yy < 0 || yy + 1 >= f.h) continue;
         for (int dx = -7; dx <= 7; ++dx) {
-            int xx = x + dx;
+            int xx = px + dx;
             if (xx < 0 || xx + 1 >= f.w) continue;
             const uint8_t* q = px_at(xx, yy);
             if (diff(q, px_at(xx + 1, yy)) > 8 || diff(q, px_at(xx, yy + 1)) > 8) { smooth = false; break; }
@@ -2082,10 +2085,10 @@ int WindowStreamer::hit_caption(uint64_t window_id, int x, int y) {
     // 2. The window's title: grey anti-aliased text on mostly plain bar.
     int plain = 0, total = 0;
     for (int dy = -5; dy <= 5; ++dy) {
-        int yy = y + dy;
+        int yy = py + dy;
         if (yy < 0 || yy >= f.h) continue;
         for (int dx = -7; dx <= 7; ++dx) {
-            int xx = x + dx;
+            int xx = px + dx;
             if (xx < 0 || xx >= f.w) continue;
             const uint8_t* q = px_at(xx, yy);
             ++total;
