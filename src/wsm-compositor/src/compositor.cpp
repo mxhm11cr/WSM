@@ -542,10 +542,13 @@ struct RootlessCompositor::Impl {
                 break;
             }
             case WM_NCHITTEST:
-                if (self->callbacks.hit_caption && (GetWindowLongW(hwnd, GWL_STYLE) & WS_POPUP) &&
-                    !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE)) {
+                if (self->callbacks.hit_caption && (GetWindowLongW(hwnd, GWL_STYLE) & WS_POPUP)) {
                     POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                     ScreenToClient(hwnd, &pt);
+                    if (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) {
+                        if (!self->map_point(wid, pt.x, pt.y)) return HTCLIENT;
+                        return self->callbacks.hit_caption(wid, pt.x, pt.y) == HTTRANSPARENT ? HTTRANSPARENT : HTCLIENT;
+                    }
                     if (self->callbacks.on_resize) {
                         // Resize band along the left, right and bottom edges (the top is the
                         // title bar: a press there in macOS moves the window).

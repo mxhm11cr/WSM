@@ -142,13 +142,17 @@ private:
     std::atomic<uint64_t> focused_host_id_{0};   // the app window Windows has focused
     std::atomic<int64_t> host_focus_ms_{0};       // when Windows last focused one
     int menubar_x0_ = 0, menubar_x1_ = 0, menubar_h_ = 0;   // app menus in the runtime, points (mu_)
+    int reported_menubar_h_ = 0;                             // exact menu bar height from NSScreen (mu_)
     std::pair<int, int> menubar_off_{0, 0};       // host = runtime + this, for the bar and its menus (mu_)
     uint32_t menubar_pid_ = 0;                     // app whose bar is shown, 0 = hidden (mu_)
     std::atomic<int64_t> menubar_click_ms_{0};
+    std::atomic<int64_t> menu_closed_ms_{0};
     // Windows partly below the runtime's screen have no pixels there (Xcode came back at y 580,
     // 900 tall, on a 984-point screen: cut off). Each is moved up inside the runtime once, by
     // dragging its title bar there; its Windows window stays where it is.
     std::set<uint32_t> fitted_;   // (mu_)
+    struct HostPin { int hx = 0, hy = 0; int64_t until_ms = 0; };
+    std::map<uint32_t, HostPin> host_pin_;   // keeps Windows origin fixed while aligning guest window (mu_)
     void fit_offscreen_windows();
     // Setup Assistant (MiniBuddy after an update) showing a screen WSM doesn't click through by
     // itself: its window and the app windows are shown instead of hidden, so the user can answer.
@@ -278,6 +282,8 @@ private:
     void* sh_out_ = nullptr;
     std::atomic<int64_t> last_raise_ms_{0};
     std::atomic<uint32_t> last_raise_pid_{0};
+    std::atomic<uint32_t> pending_front_pid_{0};   // app being raised on Windows before window-reporter catches up
+    std::atomic<int64_t> pending_front_ms_{0};
     std::atomic<uint32_t> suppressed_buttons_{0};
     float wheel_remainder_ = 0; // host UI thread; retain precise touchpad deltas
     float hwheel_remainder_ = 0;  // the same for sideways scrolling
