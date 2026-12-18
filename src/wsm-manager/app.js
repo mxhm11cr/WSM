@@ -109,18 +109,7 @@ function sampleGlow(img, id) {
   } catch { return "80, 120, 255"; }
 }
 
-function attachTilt(tile) {
-  if (reduceMotion) return;
-  const icon = tile.querySelector(".tile-icon");
-  tile.addEventListener("pointermove", (e) => {
-    const r = tile.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-    tile.style.setProperty("--ry", `${(x * 16).toFixed(1)}deg`);
-    tile.style.setProperty("--rx", `${(-y * 16).toFixed(1)}deg`);
-  });
-  tile.addEventListener("pointerleave", () => { tile.style.setProperty("--rx", "0deg"); tile.style.setProperty("--ry", "0deg"); });
-  icon.addEventListener("transitionend", () => {});
-}
+function attachTilt() { /* disabled for native macOS static icon presentation */ }
 
 // ---------- shelf ----------
 function initials(name) { return (name || "?").trim().charAt(0).toUpperCase(); }
@@ -184,7 +173,7 @@ function installTile(job) {
     node = document.createElement("div");
     node.className = "tile installing";
     node.innerHTML = `<span class="tile-icon"><span class="ring-box"><span class="ring"></span></span></span>
-                      <span class="tile-name"></span><span class="tile-note"></span>`;
+                      <span class="tile-meta"><span class="tile-name"></span><span class="tile-note"></span></span>`;
     $("shelf").appendChild(node);
   }
   node.style.setProperty("--p", job.percent || 0);
@@ -229,7 +218,7 @@ function renderApps() {
       s = document.createElement("button");
       s.className = "tile suggest-tile";
       s.dataset.builtin = b.id;
-      s.innerHTML = `<span class="tile-icon">${b.icon}</span><span class="tile-name"></span><span class="tile-note">Built into macOS · Add</span>`;
+      s.innerHTML = `<span class="tile-icon">${b.icon}</span><span class="tile-meta"><span class="tile-name"></span><span class="tile-note">Built into macOS · Add</span></span>`;
       s.querySelector(".tile-name").textContent = b.name;
       s.title = `Add ${b.name} to your apps`;
       s.onclick = () => addBuiltin(b);
@@ -237,59 +226,20 @@ function renderApps() {
     tail.push(s);
   }
 
-  // A dashed "Add app" tile always closes the shelf.
-  let add = shelf.querySelector(".add-tile");
-  if (!add) {
-    add = document.createElement("button");
-    add.className = "tile add-tile";
-    add.style.setProperty("--i", state.apps.length);
-    add.innerHTML = `<span class="tile-icon"><span class="add-box"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></span>
-                     <span class="tile-name">Add app</span><span class="tile-note">or drop a file</span>`;
-    add.onclick = addApp;
-  }
-  tail.push(add);
-  // Move a tail tile only when it is out of place: re-inserting a node that is already there restarts
-  // its entrance animation, and the library re-renders every 2.5 s (#203).
   let anchor = null;
   for (let k = tail.length - 1; k >= 0; k--) {
     const n = tail[k];
     if (n.parentNode !== shelf || n.nextSibling !== anchor) shelf.insertBefore(n, anchor);
     anchor = n;
   }
+  if (typeof syncLibraryView === "function") syncLibraryView();
 }
 
-function renderSystemApps(shelf) {
-  let folder = shelf.querySelector(".system-folder");
-  if (!folder) {
-    folder = document.createElement("button");
-    folder.className = "tile system-folder";
-    folder.setAttribute("aria-haspopup", "dialog");
-    folder.innerHTML = `<span class="tile-icon"><span class="folder-preview"></span></span><span class="tile-name">System Apps</span><span class="tile-note">${SYSTEM_APPS.length} apps</span>`;
-    for (const app of SYSTEM_APPS.slice(0, 4)) {
-      const mini = document.createElement("span");
-      mini.className = "folder-mini";
-      const img = document.createElement("img"), fallback = document.createElement("span");
-      img.alt = ""; fallback.textContent = initials(app.name);
-      img.onload = () => { img.hidden = false; fallback.hidden = true; delete mini.dataset.iconRetry; delete mini.dataset.iconTries; };
-      img.onerror = () => {
-        img.hidden = true; fallback.hidden = false;
-        const tries = Number(mini.dataset.iconTries || 0) + 1;
-        mini.dataset.iconTries = String(tries);
-        mini.dataset.iconRetry = String(Date.now() + ICON_RETRY_MS[Math.min(tries, ICON_RETRY_MS.length) - 1]);
-      };
-      img.src = `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}`;
-      mini.dataset.id = app.id; mini.append(img, fallback);
-      folder.querySelector(".folder-preview").appendChild(mini);
-    }
-    folder.onclick = () => $("system-apps").showModal();
-    attachTilt(folder);
-    shelf.appendChild(folder);
-  }
+function renderSystemApps() {
   for (const app of SYSTEM_APPS) {
     const registered = state.apps.find((entry) => entry.id === app.id);
     const visible = registered || { ...app, builtin: true };
     let tile = $("system-apps-grid").querySelector(`.tile[data-id="${app.id}"]`);
-    // Replace the initial shortcut once its real icon and launch entry arrive.
     if (tile && tile.dataset.registered !== String(!!registered)) { tile.remove(); tile = null; }
     if (!tile) {
       tile = makeTile(visible, 0, false);
@@ -297,12 +247,6 @@ function renderSystemApps(shelf) {
       $("system-apps-grid").appendChild(tile);
     }
     syncTileState(tile, visible);
-    const mini = folder.querySelector(`.folder-mini[data-id="${app.id}"]`);
-    if (mini) retryIcon(mini.querySelector("img"), `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}`, mini);
-    if (registered && mini && !mini.dataset.registered) {   // only the first four have a preview
-      mini.dataset.registered = "1";
-      mini.querySelector("img").src = `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}&ready=1`;
-    }
   }
 }
 
@@ -1019,6 +963,93 @@ $("macos27-build").onclick = async () => {
   toast("Building macOS 27…", "ok");
   checkAgain(checkMacos27Build, 1000);
 };
+
+// ---------- sidebar navigation, search, and grid/list view ----------
+let activeView = "apps";
+let viewMode = "grid";
+try { viewMode = localStorage.getItem("wsm.viewMode") === "list" ? "list" : "grid"; } catch {}
+
+function applyViewMode(mode) {
+  viewMode = mode === "list" ? "list" : "grid";
+  try { localStorage.setItem("wsm.viewMode", viewMode); } catch {}
+  $("shelf").classList.toggle("list-view", viewMode === "list");
+  $("system-apps-grid").classList.toggle("list-view", viewMode === "list");
+  $("view-grid")?.classList.toggle("on", viewMode === "grid");
+  $("view-grid")?.setAttribute("aria-pressed", String(viewMode === "grid"));
+  $("view-list")?.classList.toggle("on", viewMode === "list");
+  $("view-list")?.setAttribute("aria-pressed", String(viewMode === "list"));
+}
+
+function syncLibraryView() {
+  const q = ($("app-search")?.value || "").trim().toLowerCase();
+  const shelf = $("shelf"), sysGrid = $("system-apps-grid"), emptyMsg = $("filter-empty");
+  const titles = { apps: "Applications", system: "System Apps", running: "Running" };
+  $("lib-title").textContent = titles[activeView] || "Applications";
+
+  const filterGrid = (grid, onlyRunning) => {
+    let n = 0;
+    grid.querySelectorAll(".tile").forEach((tile) => {
+      const name = (tile.querySelector(".tile-name")?.textContent || "").toLowerCase();
+      const isRunning = tile.hasAttribute("data-running") || tile.hasAttribute("data-busy");
+      const show = (!q || name.includes(q)) && (!onlyRunning || isRunning);
+      tile.hidden = !show;
+      if (show) n++;
+    });
+    return n;
+  };
+
+  let visibleCount = 0;
+  if (activeView === "running") {
+    const n1 = filterGrid(shelf, true), n2 = filterGrid(sysGrid, true);
+    shelf.hidden = n1 === 0;
+    sysGrid.hidden = n2 === 0;
+    visibleCount = n1 + n2;
+  } else {
+    const showSystem = activeView === "system";
+    shelf.hidden = showSystem;
+    sysGrid.hidden = !showSystem;
+    visibleCount = filterGrid(showSystem ? sysGrid : shelf, false);
+  }
+
+  const appTiles = shelf.querySelectorAll(".tile").length;
+  const runningCount = shelf.querySelectorAll(".tile[data-running], .tile[data-busy]").length +
+                       sysGrid.querySelectorAll(".tile[data-running], .tile[data-busy]").length;
+  if ($("count-apps")) $("count-apps").textContent = String(appTiles);
+  if ($("count-system")) $("count-system").textContent = String(SYSTEM_APPS.length);
+  if ($("count-running")) $("count-running").textContent = String(runningCount);
+  if ($("statusbar-count")) $("statusbar-count").textContent = `${visibleCount} ${visibleCount === 1 ? "item" : "items"}`;
+
+  if (visibleCount === 0) {
+    emptyMsg.hidden = false;
+    emptyMsg.textContent = q ? `No apps matching "${$("app-search").value.trim()}"` :
+                           activeView === "running" ? "No Mac apps are running right now." : "No apps installed yet.";
+  } else {
+    emptyMsg.hidden = true;
+  }
+}
+
+document.querySelectorAll(".sidebar .side-item[data-view]").forEach((btn) => {
+  btn.onclick = () => {
+    activeView = btn.dataset.view;
+    document.querySelectorAll(".sidebar .side-item[data-view]").forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("on", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    syncLibraryView();
+  };
+});
+$("app-search")?.addEventListener("input", syncLibraryView);
+$("view-grid")?.addEventListener("click", () => applyViewMode("grid"));
+$("view-list")?.addEventListener("click", () => applyViewMode("list"));
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    $("app-search")?.focus();
+    $("app-search")?.select();
+  }
+});
+applyViewMode(viewMode);
 
 refreshApps();
 refreshRuntime();

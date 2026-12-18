@@ -60,9 +60,6 @@ const VIEWS = {
   welcome() {
     pane.innerHTML = `
       <div class="hero" aria-hidden="true">
-        <span class="glow"></span>
-        <span class="orbit"><i></i></span>
-        <span class="orbit two"><i></i></span>
         <img src="/ui/wsm.png" alt="" />
       </div>
       <h2>Mac apps, at home on Windows</h2>
@@ -109,12 +106,16 @@ const VIEWS = {
         ${DRIVE_KIND[e.drive_kind] ? `<div class="fact"><dt>Drive</dt><dd>${DRIVE_KIND[e.drive_kind]}</dd></div>` : ""}
       </dl>
       <div id="drive-speed"></div>
-      <p class="fine" id="storage-path"></p>
-      <button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
-      ${e.storage_custom ? `<button class="btn quiet" id="default-storage" type="button">Use default location</button>` : ""}
-      ${reuse ? "" : `<button class="btn quiet" id="choose-installer" type="button" title="A macOS offline installer WSM downloaded before, on this PC or another one">Use an installer I already have…</button>`}
-      <button class="btn quiet" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button>
-      <p class="lede">Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.</p>
+      <div class="review-options">
+        <p class="fine" id="storage-path"></p>
+        <div class="option-actions">
+          <button class="btn subtle" id="choose-storage" type="button">Choose storage location…</button>
+          ${e.storage_custom ? `<button class="btn subtle" id="default-storage" type="button">Use default location</button>` : ""}
+          ${reuse ? "" : `<button class="btn subtle" id="choose-installer" type="button" title="A macOS offline installer WSM downloaded before, on this PC or another one">Use an installer I already have…</button>`}
+          <button class="btn subtle" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button>
+        </div>
+      </div>
+      <p class="review-note">Takes about ${e.minutes || 45} minutes. Keep using your PC meanwhile; keep it plugged in and awake.</p>
       <p class="fine">By selecting Install you agree to Apple's
         <a href="https://www.apple.com/legal/sla/" target="_blank" rel="noopener">macOS Software License Agreement</a>.
         WSM downloads macOS directly from Apple and never redistributes it.</p>`;
@@ -222,14 +223,9 @@ const VIEWS = {
   },
 
   done() {
-    const colors = ["#3156ff", "#19b5f2", "#925cff", "#12a46b", "#f3b44f"];
-    const bits = Array.from({ length: 14 }, (_, i) =>
-      `<i style="--a:${(i * 360) / 14}deg;--c:${colors[i % colors.length]};animation-delay:${300 + (i % 3) * 40}ms"></i>`).join("");
     pane.innerHTML = `
       <div class="done-mark" aria-hidden="true">
-        <span class="disc"></span>
-        <svg viewBox="0 0 120 120"><path d="M36 62l16 16 34-36"/></svg>
-        <span class="burst">${bits}</span>
+        <svg viewBox="0 0 28 28"><path d="M6.5 14.5l5 5 10-10.5"/></svg>
       </div>
       <h2>You're all set</h2>
       <p class="lede">The macOS runtime is ready. Open any .dmg, .pkg or .zip, or drop it on WSM, and it installs with an icon on your Desktop.</p>`;

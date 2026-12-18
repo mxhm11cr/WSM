@@ -7,46 +7,93 @@
   <link rel="stylesheet" href="/ui/styles.css" />
 </head>
 <body>
-  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-
-  <main class="well" id="library" aria-labelledby="lib-title">
-    <header class="lib-head">
-      <div class="brand">
+  <div class="app-shell" id="library" aria-labelledby="lib-title">
+    <aside class="sidebar" aria-label="Library navigation">
+      <div class="sidebar-brand">
         <img class="brand-mark" src="/ui/wsm.png" alt="" />
-        <div>
-          <h1 id="lib-title">Mac apps <span class="count" id="count" hidden></span></h1>
-          <p class="pill" id="status" role="status" aria-live="polite">
-            <span class="orb" aria-hidden="true"></span>
-            <span id="status-text">Checking the runtime…</span>
-            <button class="link" id="status-action" hidden></button>
-          </p>
+        <span class="brand-name">WSM</span>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">Library</div>
+        <button class="side-item on" data-view="apps" aria-current="page">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>
+          <span class="side-text">Applications</span>
+          <span class="side-count" id="count-apps">0</span>
+        </button>
+        <button class="side-item" data-view="system">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.2A1.2 1.2 0 0 1 3.7 3h3l1.3 1.4h4.3a1.2 1.2 0 0 1 1.2 1.2v6.2a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>
+          <span class="side-text">System Apps</span>
+          <span class="side-count" id="count-system">38</span>
+        </button>
+        <button class="side-item" data-view="running">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M6.8 5.8L10.5 8l-3.7 2.2Z" fill="currentColor" stroke="none"/></svg>
+          <span class="side-text">Running</span>
+          <span class="side-count" id="count-running">0</span>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="side-item" id="open-settings" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span class="side-text">Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="toolbar">
+        <div class="toolbar-left" hidden>
+          <h1 id="lib-title">Applications</h1>
+          <span class="count" id="count" hidden></span>
         </div>
-      </div>
-      <div class="lib-actions">
-        <select class="i18n-language btn" id="i18n-language" aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option></select>
-        <button class="btn primary" id="add-app">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-          Install app
-        </button>
-        <button class="icon-btn" id="open-settings" aria-label="Settings" title="Settings">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1L4.7 4.7"/></svg>
-        </button>
-      </div>
-    </header>
 
-    <section class="shelf" id="shelf" aria-label="Installed apps"></section>
+        <div class="toolbar-right">
+          <label class="search-box" aria-label="Search apps">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L13.8 13.8"/></svg>
+            <input id="app-search" type="search" placeholder="Search" autocomplete="off" spellcheck="false" />
+          </label>
 
-    <section class="empty" id="empty" hidden>
-      <div class="stack" aria-hidden="true">
-        <span></span>
-        <span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
-        <span></span>
+          <div class="segmented" role="group" aria-label="View layout">
+            <button class="seg-btn on" id="view-grid" type="button" title="Icon view" aria-label="Icon view" aria-pressed="true">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1"/></svg>
+            </button>
+            <button class="seg-btn" id="view-list" type="button" title="List view" aria-label="List view" aria-pressed="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+            </button>
+          </div>
+
+          <button class="btn primary" id="add-app">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            Install app
+          </button>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <section class="shelf" id="shelf" aria-label="Installed apps"></section>
+        <section class="shelf" id="system-apps-grid" aria-label="System applications" hidden></section>
+        <div class="filter-empty" id="filter-empty" hidden></div>
+
+        <section class="empty" id="empty" hidden>
+          <h2>Bring your first Mac app</h2>
+          <p>Drop a <kbd>.dmg</kbd>, <kbd>.pkg</kbd>, <kbd>.zip</kbd> or <kbd>.app</kbd> here, or choose a file to install it.</p>
+          <button class="btn primary" id="empty-add">Choose a file</button>
+        </section>
       </div>
-      <h2>Bring your first Mac app</h2>
-      <p>Drop a <kbd>.dmg</kbd>, <kbd>.pkg</kbd>, <kbd>.zip</kbd> or <kbd>.app</kbd> here, or double-click one in File Explorer. It lands on your Desktop and in Start, and opens in its own window.</p>
-      <button class="btn primary" id="empty-add">Choose a file</button>
-    </section>
-  </main>
+
+    </main>
+
+    <footer class="statusbar">
+      <div class="runtime-status" id="status" role="status" aria-live="polite">
+        <span class="orb" aria-hidden="true"></span>
+        <span class="runtime-text" id="status-text">Checking the runtime…</span>
+        <button class="link" id="status-action" hidden></button>
+      </div>
+      <span id="statusbar-count" hidden></span>
+      <span class="statusbar-hint">Drop a .dmg, .pkg, .zip or .app anywhere to install</span>
+    </footer>
+  </div>
 
   <div class="drop" aria-hidden="true">
     <div class="drop-card">
@@ -57,10 +104,6 @@
   </div>
 
   <div class="scrim" id="scrim" hidden></div>
-  <dialog id="system-apps" class="system-apps-dialog" aria-labelledby="system-apps-title">
-    <header><h2 id="system-apps-title">System Apps</h2><form method="dialog"><button class="icon-btn" aria-label="Close System Apps">✕</button></form></header>
-    <section id="system-apps-grid" class="shelf" aria-label="System applications"></section>
-  </dialog>
   <aside class="settings" id="settings" aria-labelledby="settings-title" aria-hidden="true">
     <nav class="settings-nav" aria-label="Settings sections">
       <div class="nav-brand"><img src="/ui/wsm.png" alt="" /><h2 id="settings-title">Settings</h2></div>
@@ -119,6 +162,10 @@
                 <option value="200">200%</option>
                 <option value="250">250%</option>
               </select>
+            </div>
+            <div class="row">
+              <div><div class="row-title">Language</div><div class="row-sub">Interface language for WSM Manager.</div></div>
+              <select class="i18n-language" id="i18n-language" aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option></select>
             </div>
           </div>
         </section>
@@ -282,8 +329,10 @@
   <template id="tile-tpl">
     <button class="tile">
       <span class="tile-icon"><img alt="" /><span class="run-dot" aria-hidden="true"></span></span>
-      <span class="tile-name"></span>
-      <span class="tile-note"></span>
+      <span class="tile-meta">
+        <span class="tile-name"></span>
+        <span class="tile-note"></span>
+      </span>
     </button>
   </template>
 
@@ -296,4 +345,3 @@
   <script src="/ui/app.js"></script>
 </body>
 </html>
-
