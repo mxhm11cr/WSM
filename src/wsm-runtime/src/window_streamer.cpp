@@ -1628,7 +1628,7 @@ void WindowStreamer::capture_loop() {
                 if (auto wi = wins_.find(g.wid); wi != wins_.end()) wi->second.covered_rects = static_cast<int>(cover.size());
             }
             Out o{g.wid, pw, ph, 0, ph - 1, true, {}};
-            o.radius = full.count(g.wid) ? 0.0 : (app_layer(g.layer) ? 24.0 : 8.0) * std::min(sx, sy);
+            o.radius = full.count(g.wid) ? 0.0 : (app_layer(g.layer) ? 26.0 : 10.0) * std::min(sx, sy);
             o.px.resize(static_cast<size_t>(pw) * ph * 4);
             const size_t stride = static_cast<size_t>(pw) * 4;
             for (int row = 0; row < ph; ++row) {
