@@ -137,9 +137,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         case WM_SIZE:
             if (g_controller) {
-                RECT bounds{};
-                GetClientRect(hwnd, &bounds);
-                g_controller->put_Bounds(bounds);
+                if (wParam == SIZE_MINIMIZED) {
+                    g_controller->put_IsVisible(FALSE);
+                    if (g_webview) {
+                        ComPtr<ICoreWebView2_3> wv3;
+                        if (SUCCEEDED(g_webview.As(&wv3))) wv3->TrySuspend(nullptr);
+                    }
+                } else {
+                    if (g_webview) {
+                        ComPtr<ICoreWebView2_3> wv3;
+                        if (SUCCEEDED(g_webview.As(&wv3))) wv3->Resume();
+                    }
+                    g_controller->put_IsVisible(TRUE);
+                    RECT bounds{};
+                    GetClientRect(hwnd, &bounds);
+                    g_controller->put_Bounds(bounds);
+                }
             }
             return 0;
         case WM_SETFOCUS:
@@ -229,6 +242,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                 settings->put_AreDevToolsEnabled(FALSE);
                                 settings->put_IsStatusBarEnabled(FALSE);
                                 settings->put_IsZoomControlEnabled(FALSE);
+                            }
+                            // Lower Chromium renderer/GPU memory footprint for this lightweight manager UI.
+                            ComPtr<ICoreWebView2_19> wv19;
+                            if (SUCCEEDED(g_webview.As(&wv19))) {
+                                wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
                             }
 
                             RECT bounds{};

@@ -72,6 +72,10 @@ public:
                             uint32_t stride, const uint8_t* bgra_pixels,
                             uint32_t dirty_x = 0, uint32_t dirty_y = 0,
                             uint32_t dirty_w = 0, uint32_t dirty_h = 0);
+    // Partial row-strip upload where `strip_pixels` starts at window row `dirty_y` (avoids copying a full frame).
+    bool present_bgra_strip(uint64_t window_id, uint32_t width, uint32_t height,
+                            uint32_t stride, const uint8_t* strip_pixels,
+                            uint32_t dirty_y, uint32_t dirty_h);
 
     // Benchmarks real DirectComposition hardware frame submission latency (microseconds)
     struct PerfMetrics {

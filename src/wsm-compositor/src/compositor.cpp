@@ -1086,6 +1086,35 @@ bool RootlessCompositor::present_bgra_frame(uint64_t window_id, uint32_t width, 
     return false;
 }
 
+bool RootlessCompositor::present_bgra_strip(uint64_t window_id, uint32_t width, uint32_t height,
+                                            uint32_t stride, const uint8_t* strip_pixels,
+                                            uint32_t dirty_y, uint32_t dirty_h) {
+    if (!strip_pixels || width == 0 || height == 0 || dirty_h == 0 || dirty_y + dirty_h > height) return false;
+    std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+    auto it = impl_->windows.find(window_id);
+    if (it == impl_->windows.end()) return false;
+    auto& entry = *it->second;
+    if (entry.frames_presented == 0 || !entry.swap_chain || entry.surface_w != width || entry.surface_h != height)
+        return false;
+
+    ComPtr<ID3D11Texture2D> backbuffer;
+    if (FAILED(entry.swap_chain->GetBuffer(0, IID_PPV_ARGS(&backbuffer)))) return false;
+
+    D3D11_BOX box{0, dirty_y, 0, width, dirty_y + dirty_h, 1};
+    impl_->d3d_context->UpdateSubresource(backbuffer.Get(), 0, &box, strip_pixels, stride, 0);
+
+    RECT dirty_rect{0, static_cast<LONG>(dirty_y), static_cast<LONG>(width), static_cast<LONG>(dirty_y + dirty_h)};
+    DXGI_PRESENT_PARAMETERS params{};
+    params.DirtyRectsCount = 1;
+    params.pDirtyRects = &dirty_rect;
+    HRESULT hr = entry.swap_chain->Present1(0, 0, &params);
+    if (SUCCEEDED(hr)) {
+        entry.frames_presented++;
+        return true;
+    }
+    return false;
+}
+
 RootlessCompositor::PerfMetrics RootlessCompositor::benchmark_present(uint32_t width, uint32_t height,
                                                                       uint32_t frame_count,
                                                                       bool dirty_rect_only) {

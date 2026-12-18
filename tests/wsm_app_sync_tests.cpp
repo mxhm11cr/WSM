@@ -137,6 +137,21 @@ int main() {
     round_window_pixels(dark_pixels.data(), 80, 60, 24);
     CHECK(dark_pixels[(24 * 80 + 24) * 4 + 3] == 255);
     for (size_t i = 0; i < corner_pixels.size(); i += 4) CHECK(corner_pixels[i] <= corner_pixels[i+3]);
+    {
+        // Strip-based corner rounding and fused BGRX->BGRA copy match full-frame rounding exactly.
+        std::vector<uint8_t> bgrx(200 * 200 * 4, 0);
+        for (size_t i = 0; i < bgrx.size(); i += 4) { bgrx[i] = 40; bgrx[i + 1] = 120; bgrx[i + 2] = 200; bgrx[i + 3] = 0; }
+        std::vector<uint8_t> full_bgra(bgrx.size(), 0);
+        copy_bgrx_to_bgra_opaque(full_bgra.data(), bgrx.data(), 200 * 200);
+        CHECK(full_bgra[0] == 40 && full_bgra[1] == 120 && full_bgra[2] == 200 && full_bgra[3] == 255);
+        round_window_pixels(full_bgra.data(), 200, 200, 28);
+        for (const auto [sy0, sh] : std::vector<std::pair<int, int>>{{0, 60}, {60, 80}, {140, 60}}) {
+            std::vector<uint8_t> strip(static_cast<size_t>(sh) * 200 * 4, 0);
+            copy_bgrx_to_bgra_opaque(strip.data(), bgrx.data() + static_cast<size_t>(sy0) * 200 * 4, sh * 200);
+            round_window_pixels_strip(strip.data(), 200, 200, 28, sy0, sh);
+            CHECK(std::memcmp(strip.data(), full_bgra.data() + static_cast<size_t>(sy0) * 200 * 4, strip.size()) == 0);
+        }
+    }
     CHECK(desktop_elapsed_seconds(" 03:01\n") == 181);
     CHECK(desktop_elapsed_seconds("01:02:03") == 3723);
     CHECK(desktop_elapsed_seconds("2-00:00:01") == 172801);

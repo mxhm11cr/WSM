@@ -887,8 +887,21 @@ void WindowStreamer::watch_loop() {
                     last_list = line.size() > 2 ? line.substr(2) : std::string();
                     if (!setup_active_ || setup_unhandled_) apply_window_list(last_list);
                 } else if (line == "K") {
-                    // Unchanged: apply it again so windows missing from it finish closing.
-                    if (!setup_active_ || setup_unhandled_) apply_window_list(last_list);
+                    // Unchanged: fast-path when no window is mid-close and no app is pending quit.
+                    if (!setup_active_ || setup_unhandled_) {
+                        bool need_apply = false;
+                        {
+                            std::lock_guard<std::mutex> lk(mu_);
+                            need_apply = !pid_empty_since_.empty();
+                            if (!need_apply) {
+                                for (const auto& [wid, g] : wins_) {
+                                    if (wid != kMenuBarWid && g.missing > 0) { need_apply = true; break; }
+                                }
+                            }
+                            if (!need_apply) list_seq_.fetch_add(1);
+                        }
+                        if (need_apply) apply_window_list(last_list);
+                    }
                 }
             }
         }
@@ -1433,9 +1446,9 @@ void WindowStreamer::vnc_loop() {
 
 void WindowStreamer::capture_loop() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    std::vector<uint8_t> shot, crop;                 // shot: screendump pixels (RGB)
+    std::vector<uint8_t> shot;                       // shot: screendump pixels (RGB)
     uint64_t shot_seq = 0;                           // the dump_loop frame in `shot`
-    std::map<uint32_t, std::vector<uint8_t>> prev;   // last presented pixels per window
+    std::map<uint32_t, std::pair<int, int>> presented_dims; // last presented (pw, ph) per window (pixels live in frames_by_win_)
     std::map<uint32_t, std::tuple<int, int, int, int>> prev_geom;
     // Per window: pixels known to be its own (taken only while the stack was settled). Covered
     // parts are filled from here, so another app's pixels can never get stuck in a window.
@@ -1444,8 +1457,20 @@ void WindowStreamer::capture_loop() {
     // macOS switches the windows on screen before the list says so: a frame taken in that gap
     // already holds the app now in front, and saving it as the one behind's own pixels showed a
     // copy of the focused window inside the other one from then on (#248).
-    struct Pending { std::vector<uint8_t> px; uint64_t seq; int64_t at; };
+    struct Pending { std::vector<uint8_t> px; uint64_t seq = 0; int64_t at = 0; };
     std::map<uint32_t, Pending> pending_clean;
+    std::map<uint32_t, int64_t> clean_saved_ms;
+    std::vector<std::vector<uint8_t>> buf_pool;      // reusable pixel buffers (0 allocs/frame in steady state)
+    auto take_buf = [&](size_t bytes) {
+        std::vector<uint8_t> b;
+        if (!buf_pool.empty()) { b = std::move(buf_pool.back()); buf_pool.pop_back(); }
+        b.resize(bytes);
+        return b;
+    };
+    auto return_buf = [&](std::vector<uint8_t>& b) {
+        if (b.capacity() > 0 && buf_pool.size() < 1) buf_pool.push_back(std::move(b));
+        else { b.clear(); b.shrink_to_fit(); }
+    };
     int64_t seen_stack_change = 0;
     std::set<uint32_t> redo;                          // shown while unsettled: render again once settled
     int64_t last_full = 0;
@@ -1460,10 +1485,17 @@ void WindowStreamer::capture_loop() {
             for (auto& [wid, saved] : host_fullscreen_) full.insert(wid);
         }
         auto alive = [&](uint32_t wid) { for (auto& g : list) if (g.wid == wid) return true; return false; };
-        for (auto it = prev.begin(); it != prev.end();) it = alive(it->first) ? std::next(it) : prev.erase(it);
+        for (auto it = presented_dims.begin(); it != presented_dims.end();) it = alive(it->first) ? std::next(it) : presented_dims.erase(it);
         for (auto it = prev_geom.begin(); it != prev_geom.end();) it = alive(it->first) ? std::next(it) : prev_geom.erase(it);
         for (auto it = clean.begin(); it != clean.end();) it = alive(it->first) ? std::next(it) : clean.erase(it);
         for (auto it = pending_clean.begin(); it != pending_clean.end();) it = alive(it->first) ? std::next(it) : pending_clean.erase(it);
+        for (auto it = clean_saved_ms.begin(); it != clean_saved_ms.end();) it = alive(it->first) ? std::next(it) : clean_saved_ms.erase(it);
+        const bool multi_window = list.size() > 1;
+        if (!multi_window && (!clean.empty() || !pending_clean.empty())) {
+            clean.clear();
+            pending_clean.clear();
+            clean_saved_ms.clear();
+        }
         const bool settled = now_ms() - stack_changed_ms_.load() > 250;
         // The stack changed: every window is drawn again once it settles, with the new parts
         // covered. A frame shown before the list caught up (the app now in front already on
@@ -1571,7 +1603,7 @@ void WindowStreamer::capture_loop() {
             }
         }
 
-        struct Out { uint32_t wid; int pw, ph, y0, y1; bool full; std::vector<uint8_t> px; double radius = 24; };
+        struct Out { uint32_t wid; int pw, ph, strip_y0, strip_h, y0, y1; bool full; std::vector<uint8_t> px; double radius = 24; };
         std::vector<Out> outs;
         for (const GuestWin& g : list) {
             int px = static_cast<int>(g.x * sx), py = static_cast<int>(g.y * sy);
@@ -1590,12 +1622,15 @@ void WindowStreamer::capture_loop() {
             // at one edge. Keep the last whole frame until the bounds have stopped changing.
             // A resize the user drags on Windows stays live: there the pixels follow the edge.
             const bool user_resizing = resizing == (kIdBase | g.wid);
-            if (!user_resizing && prev.count(g.wid) && now_ms() - g.changed_ms < 250) continue;
+            auto pdim = presented_dims.find(g.wid);
+            const bool has_prev = pdim != presented_dims.end();
+            const bool same_dims = has_prev && pdim->second.first == pw && pdim->second.second == ph;
+            if (!user_resizing && has_prev && now_ms() - g.changed_ms < 250) continue;
             auto geom = std::make_tuple(px, py, pw, ph);
             bool geom_changed = prev_geom[g.wid] != geom;
             // Nothing changed inside this window: no work at all.
             const bool must_redo = settled && redo.count(g.wid);
-            if (!must_redo && !geom_changed && prev.count(g.wid) && !(dx0 < px + pw && px < dx1 && dy0 < py + ph && py < dy1)) continue;
+            if (!must_redo && !geom_changed && has_prev && !(dx0 < px + pw && px < dx1 && dy0 < py + ph && py < dy1)) continue;
             if (settled) redo.erase(g.wid); else redo.insert(g.wid);
             // Parts covered by other windows inside the runtime (crop-relative pixel rects).
             // Those pixels belong to the other app; they're masked below.
@@ -1627,20 +1662,44 @@ void WindowStreamer::capture_loop() {
                 std::lock_guard<std::mutex> lk(mu_);
                 if (auto wi = wins_.find(g.wid); wi != wins_.end()) wi->second.covered_rects = static_cast<int>(cover.size());
             }
-            Out o{g.wid, pw, ph, 0, ph - 1, true, {}};
-            o.radius = full.count(g.wid) ? 0.0 : (app_layer(g.layer) ? 24.0 : 8.0) * std::min(sx, sy);
-            o.px.resize(static_cast<size_t>(pw) * ph * 4);
             const size_t stride = static_cast<size_t>(pw) * 4;
+            const size_t full_bytes = stride * static_cast<size_t>(ph);
+            const double radius = full.count(g.wid) ? 0.0 : (app_layer(g.layer) ? 24.0 : 8.0) * std::min(sx, sy);
+            const bool need_menu_trim = (g.menubar_child || g.layer == 101) && !g.trim_known && pw > 40 && ph > 40;
+            const int64_t now = now_ms();
+            const bool need_clean_capture = multi_window && settled &&
+                (!clean.count(g.wid) || clean[g.wid].size() != full_bytes ||
+                 !clean_saved_ms.count(g.wid) || now - clean_saved_ms[g.wid] >= 500 ||
+                 stack_changed_ms_.load() >= clean_saved_ms[g.wid]);
+            // Dirty-strip fast path: when an uncovered window already has a presented frame and
+            // doesn't need a clean-cache refresh, copy and process only the rows VNC touched.
+            const int ly0 = std::clamp(dy0 - py, 0, ph);
+            const int ly1 = std::clamp(dy1 - py, 0, ph);
+            const bool partial_strip = bpp == 4 && same_dims && !geom_changed && !must_redo &&
+                                       cover.empty() && own.empty() && !need_menu_trim &&
+                                       !need_clean_capture && ly0 < ly1 && (ly1 - ly0) < ph;
+            if (partial_strip) {
+                Out o{g.wid, pw, ph, ly0, ly1 - ly0, ly0, ly1 - 1, false,
+                      take_buf(static_cast<size_t>(ly1 - ly0) * stride), radius};
+                for (int row = ly0; row < ly1; ++row) {
+                    const uint8_t* r = src + (static_cast<size_t>(py + row) * fw + px) * 4;
+                    copy_bgrx_to_bgra_opaque(&o.px[static_cast<size_t>(row - ly0) * stride], r, pw);
+                }
+                prev_geom[g.wid] = geom;
+                outs.push_back(std::move(o));
+                continue;
+            }
+            Out o{g.wid, pw, ph, 0, ph, 0, ph - 1, true, take_buf(full_bytes), radius};
             for (int row = 0; row < ph; ++row) {
                 const uint8_t* r = src + (static_cast<size_t>(py + row) * fw + px) * bpp;
-                if (bpp == 4) { std::memcpy(&o.px[row * stride], r, stride); continue; }
-                uint8_t* d = &o.px[row * stride];
+                uint8_t* d = &o.px[static_cast<size_t>(row) * stride];
+                if (bpp == 4) { copy_bgrx_to_bgra_opaque(d, r, pw); continue; }
                 for (int c = 0; c < pw; ++c, r += 3, d += 4) { d[0] = r[2]; d[1] = r[1]; d[2] = r[0]; d[3] = 255; }
             }
             // A menu from WSM's bar: find its panel inside its window once (see trim_l). The panel
             // is the one colour that fills most of the middle; columns and rows where that colour
             // is common are the panel's. Outside it lay whatever was behind (Terminal's text).
-            if ((g.menubar_child || g.layer == 101) && !g.trim_known && pw > 40 && ph > 40) {
+            if (need_menu_trim) {
                 std::map<uint32_t, int> hist;
                 for (int row = ph * 3 / 10; row < ph * 7 / 10; row += 2)
                     for (int c = pw * 3 / 10; c < pw * 7 / 10; c += 2) {
@@ -1684,9 +1743,18 @@ void WindowStreamer::capture_loop() {
                         sync_host_window(m);
                     }
                 }
+                return_buf(o.px);
                 continue;   // next round crops the panel alone
             }
             auto pit = clean.find(g.wid);
+            // If this window was single-window until just now, seed clean from its last presented frame.
+            if ((pit == clean.end() || pit->second.size() != o.px.size()) && (!cover.empty() || !own.empty())) {
+                std::lock_guard<std::mutex> lk(frame_mu_);
+                if (auto fi = frames_by_win_.find(g.wid); fi != frames_by_win_.end() && fi->second.px.size() == o.px.size()) {
+                    clean[g.wid] = fi->second.px;
+                    pit = clean.find(g.wid);
+                }
+            }
             const bool have_prev = pit != clean.end() && pit->second.size() == o.px.size();
             uint8_t fill[4] = {236, 236, 236, 255};
             if (!cover.empty() || (!own.empty() && !have_prev)) {
@@ -1716,30 +1784,41 @@ void WindowStreamer::capture_loop() {
                         else for (size_t i = 0; i < n; i += 4) std::memcpy(d + i, fill, 4);
                     }
             }
-            if (settled) {
-                // The stack is settled: these pixels are its own, except where its own pop-ups,
-                // menus and sheets sit. Those are kept as they were before, so a covered part
-                // never shows one again after it closed: Safari's address suggestions came back
-                // inside Safari wherever another app covered it (#248).
-                std::vector<uint8_t> keep = o.px;
-                for (auto& rc : own)
-                    for (int row = rc.y0; row < rc.y1; ++row) {
-                        uint8_t* d = &keep[(static_cast<size_t>(row) * pw + rc.x0) * 4];
-                        const size_t n = static_cast<size_t>(rc.x1 - rc.x0) * 4;
-                        if (have_prev) std::memcpy(d, &pit->second[(static_cast<size_t>(row) * pw + rc.x0) * 4], n);
-                        else for (size_t i = 0; i < n; i += 4) std::memcpy(d + i, fill, 4);
-                    }
+            if (multi_window && settled) {
                 // Promote the frame saved earlier if a list read after it (two reads on: the one
-                // running then may have begun before it) still shows this stack, then save this one.
+                // running then may have begun before it) still shows this stack, then save this one
+                // only when pending_clean is actually empty/stale (reusing its buffer capacity).
                 const uint64_t seq = list_seq_.load();
+                const int64_t sc_ms = stack_changed_ms_.load();
                 auto pc = pending_clean.find(g.wid);
-                if (pc != pending_clean.end() && pc->second.px.size() == keep.size() &&
-                    seq >= pc->second.seq + 2 && stack_changed_ms_.load() < pc->second.at)
-                    clean[g.wid] = std::move(pc->second.px);
-                if (pc == pending_clean.end() || pc->second.px.empty() || pc->second.px.size() != keep.size() ||
-                    stack_changed_ms_.load() >= pc->second.at)
-                    pending_clean[g.wid] = Pending{std::move(keep), seq, now_ms()};
-            } else {
+                if (pc != pending_clean.end() && pc->second.px.size() == o.px.size() &&
+                    seq >= pc->second.seq + 2 && sc_ms < pc->second.at) {
+                    clean[g.wid].swap(pc->second.px);
+                    clean_saved_ms[g.wid] = pc->second.at;
+                    pending_clean.erase(pc);
+                    pc = pending_clean.end();
+                    pit = clean.find(g.wid);
+                }
+                const bool need_pending = need_clean_capture &&
+                    (pc == pending_clean.end() || pc->second.px.empty() ||
+                     pc->second.px.size() != o.px.size() || sc_ms >= pc->second.at) &&
+                    (!clean_saved_ms.count(g.wid) || now - clean_saved_ms[g.wid] >= 500 || sc_ms >= clean_saved_ms[g.wid]);
+                if (need_pending) {
+                    auto& slot = pending_clean[g.wid];
+                    slot.px.resize(o.px.size());
+                    std::memcpy(slot.px.data(), o.px.data(), o.px.size());
+                    const bool have_clean_now = pit != clean.end() && pit->second.size() == o.px.size();
+                    for (auto& rc : own)
+                        for (int row = rc.y0; row < rc.y1; ++row) {
+                            uint8_t* d = &slot.px[(static_cast<size_t>(row) * pw + rc.x0) * 4];
+                            const size_t n = static_cast<size_t>(rc.x1 - rc.x0) * 4;
+                            if (have_clean_now) std::memcpy(d, &pit->second[(static_cast<size_t>(row) * pw + rc.x0) * 4], n);
+                            else for (size_t i = 0; i < n; i += 4) std::memcpy(d + i, fill, 4);
+                        }
+                    slot.seq = seq;
+                    slot.at = now;
+                }
+            } else if (!settled) {
                 pending_clean.erase(g.wid);   // taken while the stack moved: may hold another app
                 if (auto ci = clean.find(g.wid); ci != clean.end() && ci->second.size() != o.px.size()) clean.erase(ci);
             }
@@ -1750,45 +1829,84 @@ void WindowStreamer::capture_loop() {
 
         for (Out& o : outs) {
             const size_t stride = static_cast<size_t>(o.pw) * 4;
-            if (bpp == 4) for (size_t i = 3; i < o.px.size(); i += 4) o.px[i] = 255;
-            round_window_pixels(o.px.data(), o.pw, o.ph, o.radius);
+            round_window_pixels_strip(o.px.data(), o.pw, o.ph, o.radius, o.strip_y0, o.strip_h);
             // Only upload the rows that changed since the last frame of this window.
-            auto& last = prev[o.wid];
-            o.full = last.size() != o.px.size();
-            if (!o.full) {
-                while (o.y0 < o.ph && std::memcmp(&last[o.y0 * stride], &o.px[o.y0 * stride], stride) == 0) ++o.y0;
-                if (o.y0 == o.ph) continue;  // unchanged
-                while (o.y1 > o.y0 && std::memcmp(&last[o.y1 * stride], &o.px[o.y1 * stride], stride) == 0) --o.y1;
+            bool unchanged = false;
+            {
+                std::lock_guard<std::mutex> lk(frame_mu_);
+                auto fit = frames_by_win_.find(o.wid);
+                const bool have_last = fit != frames_by_win_.end() &&
+                                       fit->second.w == o.pw && fit->second.h == o.ph &&
+                                       fit->second.px.size() == stride * static_cast<size_t>(o.ph);
+                o.full = !have_last;
+                if (have_last) {
+                    const auto& last = fit->second.px;
+                    int y0 = o.strip_y0, y1 = o.strip_y0 + o.strip_h - 1;
+                    while (y0 <= y1 && std::memcmp(&last[static_cast<size_t>(y0) * stride],
+                                                   &o.px[static_cast<size_t>(y0 - o.strip_y0) * stride], stride) == 0) ++y0;
+                    if (y0 > y1) {
+                        unchanged = true;
+                    } else {
+                        while (y1 > y0 && std::memcmp(&last[static_cast<size_t>(y1) * stride],
+                                                      &o.px[static_cast<size_t>(y1 - o.strip_y0) * stride], stride) == 0) --y1;
+                        o.y0 = y0;
+                        o.y1 = y1;
+                    }
+                } else {
+                    o.y0 = 0;
+                    o.y1 = o.ph - 1;
+                }
             }
-            bool ok = o.full ? compositor_.present_bgra_frame(kIdBase | o.wid, o.pw, o.ph, o.pw * 4, o.px.data())
-                             : compositor_.present_bgra_frame(kIdBase | o.wid, o.pw, o.ph, o.pw * 4, o.px.data(),
-                                                              0, o.y0, o.pw, o.y1 - o.y0 + 1);
-            if (!ok) continue;
+            if (unchanged) { return_buf(o.px); continue; }
+            bool ok = false;
+            if (o.full) {
+                ok = compositor_.present_bgra_frame(kIdBase | o.wid, o.pw, o.ph, o.pw * 4, o.px.data());
+            } else if (o.strip_y0 == 0) {
+                ok = compositor_.present_bgra_frame(kIdBase | o.wid, o.pw, o.ph, o.pw * 4, o.px.data(),
+                                                    0, o.y0, o.pw, o.y1 - o.y0 + 1);
+            } else {
+                ok = compositor_.present_bgra_strip(kIdBase | o.wid, o.pw, o.ph, o.pw * 4,
+                                                    o.px.data() + static_cast<size_t>(o.y0 - o.strip_y0) * stride,
+                                                    o.y0, o.y1 - o.y0 + 1);
+            }
+            if (!ok) { return_buf(o.px); continue; }
             frames_.fetch_add(1);
+            presented_dims[o.wid] = {o.pw, o.ph};
             if (diag_wait_.exchange(false)) diag_lat_ms_.store(now_ms() - last_input_ms_.load());
             // Find the yellow/green title-bar buttons (BGRA) in the top-left corner.
             if (o.full || o.y0 < 56) {
+                const int ry0 = std::max(0, o.strip_y0);
+                const int ry1 = std::min(std::min(o.ph, 56), o.strip_y0 + o.strip_h);
                 long yx = 0, yy = 0, yn = 0, gx = 0, gy = 0, gn = 0;
-                for (int ry = 0; ry < std::min(o.ph, 56); ++ry)
-                    for (int rx = 0; rx < std::min(o.pw, 110); ++rx) {
-                        const uint8_t* q = &o.px[(static_cast<size_t>(ry) * o.pw + rx) * 4];
-                        if (q[3] < 200) continue;
-                        if (q[2] > 220 && q[1] > 150 && q[1] < 215 && q[0] < 110) { yx += rx; yy += ry; ++yn; }
-                        else if (q[1] > 160 && q[2] < 130 && q[0] < 130) { gx += rx; gy += ry; ++gn; }
+                if (ry0 == 0 && ry1 > 0) {
+                    for (int ry = 0; ry < ry1; ++ry)
+                        for (int rx = 0; rx < std::min(o.pw, 110); ++rx) {
+                            const uint8_t* q = &o.px[(static_cast<size_t>(ry) * o.pw + rx) * 4];
+                            if (q[3] < 200) continue;
+                            if (q[2] > 220 && q[1] > 150 && q[1] < 215 && q[0] < 110) { yx += rx; yy += ry; ++yn; }
+                            else if (q[1] > 160 && q[2] < 130 && q[0] < 130) { gx += rx; gy += ry; ++gn; }
+                        }
+                    std::lock_guard<std::mutex> lk2(mu_);
+                    auto w = wins_.find(o.wid);
+                    if (w != wins_.end()) {
+                        if (yn > 30) { w->second.min_x = static_cast<int>(yx / yn); w->second.min_y = static_cast<int>(yy / yn); }
+                        if (gn > 30) { w->second.zoom_x = static_cast<int>(gx / gn); w->second.zoom_y = static_cast<int>(gy / gn); }
                     }
-                std::lock_guard<std::mutex> lk2(mu_);
-                auto w = wins_.find(o.wid);
-                if (w != wins_.end()) {
-                    if (yn > 30) { w->second.min_x = static_cast<int>(yx / yn); w->second.min_y = static_cast<int>(yy / yn); }
-                    if (gn > 30) { w->second.zoom_x = static_cast<int>(gx / gn); w->second.zoom_y = static_cast<int>(gy / gn); }
                 }
             }
             {
                 std::lock_guard<std::mutex> lk(frame_mu_);
                 Frame& fr = frames_by_win_[o.wid];
-                fr.w = o.pw; fr.h = o.ph; fr.px = o.px;
+                if (o.full || fr.px.size() != stride * static_cast<size_t>(o.ph)) {
+                    fr.w = o.pw; fr.h = o.ph;
+                    fr.px.swap(o.px);   // O(1) pointer swap: zero full-frame copy!
+                } else {
+                    std::memcpy(&fr.px[static_cast<size_t>(o.y0) * stride],
+                                &o.px[static_cast<size_t>(o.y0 - o.strip_y0) * stride],
+                                static_cast<size_t>(o.y1 - o.y0 + 1) * stride);
+                }
             }
-            last = std::move(o.px);
+            return_buf(o.px);
         }
 
         if (vnc) {
@@ -2186,10 +2304,16 @@ void WindowStreamer::menubar_loop() {
     int64_t hover_until = 0;
     int64_t last_fit = 0;
     int64_t edge_since = 0, edge_last = 0;   // pointer resting against the top edge (no room above the window)
+    bool bar_shown = false;                  // owned exclusively by this thread
     while (running_.load()) {
+        const uint64_t fid = focused_host_id_.load();
+        if (!fid && !bar_shown) {
+            Sleep(150);
+            if (now_ms() - last_fit > 1000) { last_fit = now_ms(); fit_offscreen_windows(); }
+            continue;
+        }
         Sleep(40);
         if (now_ms() - last_fit > 1000) { last_fit = now_ms(); fit_offscreen_windows(); }
-        const uint64_t fid = focused_host_id_.load();
         const float k = compositor_.ui_scale();
         POINT cur{};
         GetCursorPos(&cur);
@@ -2206,6 +2330,7 @@ void WindowStreamer::menubar_loop() {
             compositor_.destroy_window(kIdBase | kMenuBarWid);
             wins_.erase(kMenuBarWid);
             menubar_pid_ = 0;
+            bar_shown = false;
         };
         auto it = fid ? wins_.find(static_cast<uint32_t>(fid & 0xFFFFFFFFu)) : wins_.end();
         if (it == wins_.end() || !app_layer(it->second.layer) || menubar_h_ <= 0 || menubar_x1_ <= menubar_x0_) { hide(); continue; }
@@ -2248,6 +2373,7 @@ void WindowStreamer::menubar_loop() {
         if (!changed) continue;
         if (menubar_pid_ != g.pid && shown) { compositor_.destroy_window(kIdBase | kMenuBarWid); wins_.erase(kMenuBarWid); }
         menubar_pid_ = g.pid;
+        bar_shown = true;
         menubar_off_ = want_off;
         GuestWin& b = wins_[kMenuBarWid];
         b.wid = kMenuBarWid; b.pid = g.pid; b.layer = 25; b.owner = g.owner; b.bundle = g.bundle;

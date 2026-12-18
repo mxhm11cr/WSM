@@ -414,9 +414,15 @@ std::string RuntimeHost::qemu_log_tail(size_t bytes) const {
         std::ifstream f(vm_dir_ + rel, std::ios::binary | std::ios::ate);
         if (!f) continue;
         const auto end = f.tellg();
+        if (end <= 0) return {};
         const auto want = static_cast<std::streamoff>(bytes);
-        f.seekg(end > want ? end - want : std::streampos(0));
-        return std::string(std::istreambuf_iterator<char>(f), {});
+        const auto start = end > want ? end - want : std::streampos(0);
+        const size_t len = static_cast<size_t>(end - start);
+        f.seekg(start);
+        std::string buf(len, '\0');
+        f.read(buf.data(), static_cast<std::streamsize>(len));
+        buf.resize(static_cast<size_t>(f.gcount()));
+        return buf;
     }
     return {};
 }
