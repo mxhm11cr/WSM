@@ -497,6 +497,37 @@ bool Provisioner::terminal_visible() const {
     return n && hit * 20 > n;   // > 5 % of the screen
 }
 
+// A fresh Recovery can ask for its language first, and has no menu bar until that is answered, so
+// Terminal can't open (#260). Keep English, the selected row, and click Continue; Return is the
+// second try, because it didn't close the picker on one PC (#270).
+bool Provisioner::pass_recovery_language_picker() {
+    const auto find = [this] {
+        std::vector<uint8_t> px; int w = 0, h = 0;
+        return screen_dump(px, w, h) ? find_recovery_language_picker(px.data(), w, h) : RecoveryLanguagePicker{};
+    };
+    if (!find().visible) return false;
+    wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        Sleep(1000);   // still there a moment later: it has finished drawing
+        const auto picker = find();
+        if (picker.visible) {
+            log("Recovery asks for its language: continuing in English");
+            if (!(attempt % 2 ? q.send_key_qcode("ret") : q.send_mouse_click(picker.x, picker.y)))
+                log("couldn't answer Recovery's language picker");
+        }
+        for (int t = 0; t < 10; ++t) {
+            Sleep(1000);
+            std::vector<uint8_t> px; int w = 0, h = 0;
+            if (screen_dump(px, w, h) && !find_recovery_language_picker(px.data(), w, h).visible) {
+                Sleep(10000);   // Recovery's own window and menu bar come up
+                return true;
+            }
+        }
+    }
+    log("Recovery's language picker is still on screen");
+    return false;
+}
+
 // Recovery (the installer's, or the installed disk's): Utilities > Terminal by its shortcut
 // (Shift+Cmd+T, any resolution), else through the menu. Verified twice: Terminal's window on
 // screen before anything is typed, then a command's green verdict.
@@ -504,6 +535,7 @@ bool Provisioner::open_recovery_terminal() {
     wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
     auto dump = [this](std::vector<uint8_t>& p, int& w, int& h) { return screen_dump(p, w, h); };
     for (int attempt = 0; attempt < 4; ++attempt) {
+        pass_recovery_language_picker();
         q.send_key_qcode("esc");
         Sleep(800);
         if (!q.send_key_combo({"shift", "meta_l", "t"}, 100)) log("couldn't send Recovery Terminal shortcut");
@@ -754,6 +786,7 @@ bool Provisioner::step_install() {
 }
 
 bool Provisioner::step_wait_first_boot() {
+    install_interrupted_ = false;
     // startosinstall prepares, then restarts into the installer, which restarts several more
     // times. Progress is tracked by the disk's growth; completion is the first macOS boot that
     // stays up with the disk quiet.
@@ -774,6 +807,7 @@ bool Provisioner::step_wait_first_boot() {
     // boot from a running install: 10 minutes instead of 45.
     const int dark_limit = (disk_bytes() >= 36000000000ull ? 10 * 60 : 45 * 60) * slow_;
     DarkFirstBoot dark;             // the screen has stayed dark (< 5 % lit) with the disk quiet since
+    BackInRecovery recovery;        // Recovery's own screen has been up with the disk quiet since
     for (int t = 0; t < 4 * 3600 * slow_;) {
         if (!first_poll) {
             const int interval = t < 180 ? 5 : 10;
@@ -822,6 +856,17 @@ bool Provisioner::step_wait_first_boot() {
                 std::error_code ec;
                 fs::remove(vm_dir_ + "\\wsm-installing", ec);
                 return true;
+            }
+            // A VM that restarts at the wrong moment comes back in Recovery, where nothing installs any
+            // more: setup waited there up to 4 hours (#294, #239). startosinstall runs in Terminal,
+            // which hides Recovery's window, so these two screens mean it isn't running.
+            if (recovery.update(recovery_window_visible(frame.data(), frame_w, frame_h) ||
+                                find_recovery_language_picker(frame.data(), frame_w, frame_h).visible, t, size_now, 120 * slow_)) {
+                log("the installation stopped: macOS restarted into Recovery");
+                std::error_code ec;
+                fs::remove(vm_dir_ + "\\wsm-installing", ec);
+                install_interrupted_ = true;
+                return false;
             }
             // Every 5 minutes, what the install is doing: the 92 % reports only ever had "took
             // longer than 4 hours", with no way to tell a slow install from a guest that stopped.
@@ -1097,6 +1142,7 @@ bool Provisioner::boot_into_recovery() {
             settled = (sig == prev) ? settled + 1 : 0;
             prev = sig;
             if (settled < 3) continue;                           // unchanged for 15 s
+            if (pass_recovery_language_picker()) { settled = 0; prev = 0; continue; }
             for (int tries = 0; tries < 3 && !opened; ++tries) {
                 uint64_t before = sig, after = 0;
                 q.send_key_qcode("esc");
@@ -1721,18 +1767,26 @@ void Provisioner::run() {
             return;
         }
     }
-    if (fs::exists(vm_dir_ + "\\wsm-installing")) {
-        set(ProvState::Installing, 58, "Continuing macOS installation", "Using the installation already on this disk");
-    } else {
-        bool already_at_setup = false;
-        if (!step_boot_recovery(&already_at_setup)) return;
-        if (already_at_setup) {
-            if (step_first_boot_setup()) step_finish();
+    for (int attempt = 0;; ++attempt) {
+        if (fs::exists(vm_dir_ + "\\wsm-installing")) {
+            set(ProvState::Installing, 58, "Continuing macOS installation", "Using the installation already on this disk");
+        } else {
+            bool already_at_setup = false;
+            if (!step_boot_recovery(&already_at_setup)) return;
+            if (already_at_setup) {
+                if (step_first_boot_setup()) step_finish();
+                return;
+            }
+            if (!step_install()) return;
+        }
+        if (step_wait_first_boot()) break;
+        if (!install_interrupted_) return;
+        if (attempt == 2) {
+            fail("macOS kept restarting into Recovery instead of installing. Save a diagnostic report. Your downloaded installer is kept.");
             return;
         }
-        if (!step_install()) return;
+        log("starting the installation again");
     }
-    if (!step_wait_first_boot()) return;
     if (!step_first_boot_setup()) return;
     step_finish();
 }

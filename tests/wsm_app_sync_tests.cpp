@@ -258,6 +258,81 @@ int main() {
     }
     CHECK(recognize_setup_assistant(nullptr, 0, 0).step == SetupAssistantStep::Unknown);
     {
+        // Recovery's language picker (#260): a fixed 800x600 pt card in the middle of the screen. The
+        // fixtures hold that area of real captures, every second pixel.
+        constexpr int kw = 400, kh = 300;
+        auto load_card = [&](const char* name) {
+            std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / name, std::ios::binary);
+            std::string magic; int w = 0, h = 0, max = 0; f >> magic >> w >> h >> max; f.get();
+            std::vector<uint8_t> p(static_cast<size_t>(kw) * kh * 3);
+            f.read(reinterpret_cast<char*>(p.data()), static_cast<std::streamsize>(p.size()));
+            if (!f || w != kw || h != kh) p.clear();
+            return p;
+        };
+        auto on_screen = [&](const std::vector<uint8_t>& card, int w, int h, int scale, int shift_y = 0) {
+            std::vector<uint8_t> screen(static_cast<size_t>(w) * h * 3, 23);
+            const int size = 2 * scale, x0 = w / 2 - kw * scale, y0 = h / 2 - kh * scale + shift_y;
+            for (int y = 0; y < kh * size; ++y) for (int x = 0; x < kw * size; ++x)
+                for (int c = 0; c < 3; ++c)
+                    screen[(static_cast<size_t>(y0 + y) * w + x0 + x) * 3 + c] = card[(y / size * kw + x / size) * 3 + c];
+            return screen;
+        };
+        const auto picker = load_card("recovery_language_tahoe.ppm"), menu = load_card("recovery_menu_tahoe.ppm");
+        CHECK(!picker.empty() && !menu.empty());
+        const struct { int w, h, scale; } displays[] = {
+            {1280, 720, 1}, {1696, 962, 1}, {1920, 1080, 1}, {2304, 1296, 1},   // 16:9
+            {1280, 800, 1}, {1440, 900, 1}, {1920, 1200, 1}, {2560, 1600, 1},   // 16:10
+            {1024, 768, 1}, {3440, 1440, 1}, {3840, 2160, 2}, {2560, 1600, 2},  // others and HiDPI
+        };
+        for (const auto& d : displays) {
+            const auto found = find_recovery_language_picker(on_screen(picker, d.w, d.h, d.scale).data(), d.w, d.h);
+            CHECK(found.visible);
+            // The Continue arrow's middle, 366,270 pt from the screen's, within 2 px.
+            CHECK(std::abs(found.x * d.w / 32767 - (d.w / 2 + 366 * d.scale)) <= 2);
+            CHECK(std::abs(found.y * d.h / 32767 - (d.h / 2 + 270 * d.scale)) <= 2);
+            CHECK(!find_recovery_language_picker(on_screen(menu, d.w, d.h, d.scale).data(), d.w, d.h).visible);
+            // Recovery's main window, whose height on the screen depends on the resolution.
+            for (int shift : {-(d.h / 2 - kh * d.scale), 0, d.h / 2 - kh * d.scale})
+                CHECK(recovery_window_visible(on_screen(menu, d.w, d.h, d.scale, shift).data(), d.w, d.h));
+            CHECK(!recovery_window_visible(on_screen(picker, d.w, d.h, d.scale).data(), d.w, d.h));
+        }
+        // Another language selected: Continue would change the keyboard layout WSM types on.
+        auto other_row = picker;
+        for (int y = 115; y < 127; ++y) for (int x = 134; x < 257; ++x) for (int c = 0; c < 3; ++c) {
+            auto& first = other_row[(y * kw + x) * 3 + c];
+            auto& second = other_row[((y + 12) * kw + x) * 3 + c];
+            std::swap(first, second);
+        }
+        CHECK(!find_recovery_language_picker(on_screen(other_row, 1920, 1080, 1).data(), 1920, 1080).visible);
+        // Continue not drawn yet.
+        auto no_arrow = picker;
+        for (int y = 275; y < 295; ++y) for (int x = 370; x < 395; ++x) for (int c = 0; c < 3; ++c) no_arrow[(y * kw + x) * 3 + c] = 30;
+        CHECK(!find_recovery_language_picker(on_screen(no_arrow, 1920, 1080, 1).data(), 1920, 1080).visible);
+        for (const auto& s : screens) {
+            std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / s.file, std::ios::binary);
+            std::vector<uint8_t> thumb(160 * 90 * 3), screen_1080(1920 * 1080 * 3);
+            f.seekg(-static_cast<std::streamoff>(thumb.size()), std::ios::end);
+            f.read(reinterpret_cast<char*>(thumb.data()), static_cast<std::streamsize>(thumb.size()));
+            CHECK(f);
+            for (int y = 0; y < 1080; ++y) for (int x = 0; x < 1920; ++x) for (int c = 0; c < 3; ++c)
+                screen_1080[(y * 1920 + x) * 3 + c] = thumb[(y / 12 * 160 + x / 12) * 3 + c];
+            CHECK(!find_recovery_language_picker(screen_1080.data(), 1920, 1080).visible);
+            CHECK(!recovery_window_visible(screen_1080.data(), 1920, 1080));
+        }
+        // Three rows instead of four: another window.
+        auto three_rows = menu;
+        for (int y = 140; y < 170; ++y) for (int x = 95; x < 130; ++x) for (int c = 0; c < 3; ++c) three_rows[(y * kw + x) * 3 + c] = 30;
+        CHECK(!recovery_window_visible(on_screen(three_rows, 1920, 1080, 1).data(), 1920, 1080));
+        for (int grey : {0, 23, 30, 255}) {
+            const std::vector<uint8_t> flat(1920 * 1080 * 3, static_cast<uint8_t>(grey));
+            CHECK(!recovery_window_visible(flat.data(), 1920, 1080));
+        }
+        CHECK(!recovery_window_visible(nullptr, 1920, 1080));
+        CHECK(!recovery_window_visible(menu.data(), kw, kh));
+        CHECK(!find_recovery_language_picker(nullptr, 1920, 1080).visible);
+        CHECK(!find_recovery_language_picker(picker.data(), kw, kh).visible);   // smaller than the card
+    }
+    {
         auto load_screen = [](const char* name) {
             std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / name, std::ios::binary);
             std::string magic; int w = 0, h = 0, max = 0; f >> magic >> w >> h >> max; f.get();
@@ -579,6 +654,24 @@ int main() {
         wsm::runtime::DarkFirstBoot partial;   // macOS not fully written yet
         CHECK(!partial.update(true, 0, 30000000000ull, limit));
         CHECK(!partial.update(true, limit + 10, 30000000000ull, limit));
+    }
+    {
+        // The VM restarted into Recovery in the middle of an installation (#294, #268): nothing
+        // installs any more, and setup waited up to 4 hours.
+        CHECK(!legacy_install_needs_resume("19:40:52 guest$ \"$A/Contents/Resources/startosinstall\" --agreetolicense --volume \"$V\"\n"
+                                           "19:45:30 the installation stopped: macOS restarted into Recovery\n"));
+        wsm::runtime::BackInRecovery back;
+        const int limit = 120;
+        const uint64_t size = 6200000000ull;
+        CHECK(!back.update(true, 180, size, limit));
+        CHECK(!back.update(true, 290, size + 5000000ull, limit));   // log writes don't count
+        CHECK(back.update(true, 300, size, limit));
+        wsm::runtime::BackInRecovery passing;    // Recovery's window while it shuts down
+        CHECK(!passing.update(true, 180, size, limit));
+        CHECK(!passing.update(false, 250, size, limit));
+        CHECK(!passing.update(true, 310, size, limit));
+        wsm::runtime::BackInRecovery writing;    // still installing
+        for (int t = 0; t < 1200; t += 10) CHECK(!writing.update(true, t, size + t * 5000000ull, limit));
     }
     std::cout << "App paths, registry and password transaction tests passed.\n";
     return 0;
