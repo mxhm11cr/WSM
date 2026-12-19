@@ -258,6 +258,66 @@ int main() {
     }
     CHECK(recognize_setup_assistant(nullptr, 0, 0).step == SetupAssistantStep::Unknown);
     {
+        // Recovery's language picker (#260): a fixed 800x600 pt card in the middle of the screen. The
+        // fixtures hold that area of real captures, every second pixel.
+        constexpr int kw = 400, kh = 300;
+        auto load_card = [&](const char* name) {
+            std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / name, std::ios::binary);
+            std::string magic; int w = 0, h = 0, max = 0; f >> magic >> w >> h >> max; f.get();
+            std::vector<uint8_t> p(static_cast<size_t>(kw) * kh * 3);
+            f.read(reinterpret_cast<char*>(p.data()), static_cast<std::streamsize>(p.size()));
+            if (!f || w != kw || h != kh) p.clear();
+            return p;
+        };
+        auto on_screen = [&](const std::vector<uint8_t>& card, int w, int h, int scale) {
+            std::vector<uint8_t> screen(static_cast<size_t>(w) * h * 3, 23);
+            const int size = 2 * scale, x0 = w / 2 - kw * scale, y0 = h / 2 - kh * scale;
+            for (int y = 0; y < kh * size; ++y) for (int x = 0; x < kw * size; ++x)
+                for (int c = 0; c < 3; ++c)
+                    screen[(static_cast<size_t>(y0 + y) * w + x0 + x) * 3 + c] = card[(y / size * kw + x / size) * 3 + c];
+            return screen;
+        };
+        const auto picker = load_card("recovery_language_tahoe.ppm"), menu = load_card("recovery_menu_tahoe.ppm");
+        CHECK(!picker.empty() && !menu.empty());
+        const struct { int w, h, scale; } displays[] = {
+            {1280, 720, 1}, {1696, 962, 1}, {1920, 1080, 1}, {2304, 1296, 1},   // 16:9
+            {1280, 800, 1}, {1440, 900, 1}, {1920, 1200, 1}, {2560, 1600, 1},   // 16:10
+            {1024, 768, 1}, {3440, 1440, 1}, {3840, 2160, 2}, {2560, 1600, 2},  // others and HiDPI
+        };
+        for (const auto& d : displays) {
+            const auto found = find_recovery_language_picker(on_screen(picker, d.w, d.h, d.scale).data(), d.w, d.h);
+            CHECK(found.visible);
+            // The Continue arrow's middle, 366,270 pt from the screen's, within 2 px.
+            CHECK(std::abs(found.x * d.w / 32767 - (d.w / 2 + 366 * d.scale)) <= 2);
+            CHECK(std::abs(found.y * d.h / 32767 - (d.h / 2 + 270 * d.scale)) <= 2);
+            CHECK(!find_recovery_language_picker(on_screen(menu, d.w, d.h, d.scale).data(), d.w, d.h).visible);
+        }
+        // Another language selected: Continue would change the keyboard layout WSM types on.
+        auto other_row = picker;
+        for (int y = 115; y < 127; ++y) for (int x = 134; x < 257; ++x) for (int c = 0; c < 3; ++c) {
+            auto& first = other_row[(y * kw + x) * 3 + c];
+            auto& second = other_row[((y + 12) * kw + x) * 3 + c];
+            std::swap(first, second);
+        }
+        CHECK(!find_recovery_language_picker(on_screen(other_row, 1920, 1080, 1).data(), 1920, 1080).visible);
+        // Continue not drawn yet.
+        auto no_arrow = picker;
+        for (int y = 275; y < 295; ++y) for (int x = 370; x < 395; ++x) for (int c = 0; c < 3; ++c) no_arrow[(y * kw + x) * 3 + c] = 30;
+        CHECK(!find_recovery_language_picker(on_screen(no_arrow, 1920, 1080, 1).data(), 1920, 1080).visible);
+        for (const auto& s : screens) {
+            std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / s.file, std::ios::binary);
+            std::vector<uint8_t> thumb(160 * 90 * 3), screen_1080(1920 * 1080 * 3);
+            f.seekg(-static_cast<std::streamoff>(thumb.size()), std::ios::end);
+            f.read(reinterpret_cast<char*>(thumb.data()), static_cast<std::streamsize>(thumb.size()));
+            CHECK(f);
+            for (int y = 0; y < 1080; ++y) for (int x = 0; x < 1920; ++x) for (int c = 0; c < 3; ++c)
+                screen_1080[(y * 1920 + x) * 3 + c] = thumb[(y / 12 * 160 + x / 12) * 3 + c];
+            CHECK(!find_recovery_language_picker(screen_1080.data(), 1920, 1080).visible);
+        }
+        CHECK(!find_recovery_language_picker(nullptr, 1920, 1080).visible);
+        CHECK(!find_recovery_language_picker(picker.data(), kw, kh).visible);   // smaller than the card
+    }
+    {
         auto load_screen = [](const char* name) {
             std::ifstream f(fs::path(WSM_TEST_FIXTURE_DIR) / name, std::ios::binary);
             std::string magic; int w = 0, h = 0, max = 0; f >> magic >> w >> h >> max; f.get();

@@ -97,6 +97,7 @@ private:
     bool screen_dump(std::vector<uint8_t>& rgb, int& w, int& h) const;
     double screen_fraction_nonblack() const;
     bool open_recovery_terminal();
+    bool pass_recovery_language_picker();         // true when it was on screen and is gone now
     bool terminal_visible() const;                // Terminal's window is on the guest screen
     bool guest_shell(const std::string& cmd, const std::string& failure_log = {}); // types into Recovery Terminal
     bool wait_for_marker(const std::string& marker_file, int timeout_s, const std::function<void(int)>& tick);

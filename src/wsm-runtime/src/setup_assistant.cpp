@@ -135,6 +135,38 @@ bool setup_assistant_card_visible(const uint8_t* rgb, int width, int height) {
     return rgb && detect_white_card(rgb, width, height).valid;
 }
 
+// Recovery draws the picker as a fixed 800x600 pt card in the middle of the screen, so every part is
+// looked for at its distance from the middle, whatever the resolution or aspect ratio. Measured on
+// Tahoe 26.7.4 at 1280x800, 1696x962, 1920x1080 and 2304x1296: the same to the pixel.
+RecoveryLanguagePicker find_recovery_language_picker(const uint8_t* rgb, int width, int height) {
+    if (!rgb) return {};
+    for (const int dpi : {1, 2}) {
+        if (width < 800 * dpi || height < 600 * dpi) break;
+        // The share of an area's pixels, in points from the middle, that match.
+        const auto share = [&](int x0, int y0, int x1, int y1, auto matches) {
+            int hit = 0, n = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x, ++n) {
+                    const uint8_t* p = rgb + (static_cast<size_t>(height / 2 + y * dpi) * width + width / 2 + x * dpi) * 3;
+                    if (matches(p[0], p[1], p[2])) ++hit;
+                }
+            return static_cast<double>(hit) / n;
+        };
+        const auto blue = [](int r, int g, int b) { return b > 100 && b > r + 65 && b > g + 40; };
+        const auto card = [](int r, int g, int b) { return r < 60 && std::abs(r - g) < 5 && std::abs(g - b) < 5; };
+        const auto light = [](int r, int g, int b) { return r > 80 && std::abs(r - g) < 9 && std::abs(g - b) < 9; };
+        const double globe = share(-41, -229, 41, -147, blue);
+        const double arrow = share(355, 262, 377, 280, light);
+        if (globe > 0.25 && globe < 0.65 &&
+            share(-128, -66, 110, -50, blue) > 0.8 &&       // the first row, English, is selected
+            share(-128, -40, -80, 200, card) > 0.95 &&      // and no other
+            share(-390, -229, -140, 280, card) > 0.95 &&    // the card, empty left of the list
+            arrow > 0.1 && arrow < 0.6 && share(340, 285, 390, 295, card) > 0.95)
+            return {true, (width / 2 + 366 * dpi) * 32767 / width, (height / 2 + 270 * dpi) * 32767 / height};
+    }
+    return {};
+}
+
 SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, int height) {
     if (!rgb || width < 160 || height < 90) return {};
     constexpr double kMaxError = 1.5;
