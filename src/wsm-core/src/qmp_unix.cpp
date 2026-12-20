@@ -17,6 +17,24 @@ namespace wsm::core {
 
 namespace {
 
+// The socket QEMU made at `path`, by the name QEMU was given for it (qemu_path).
+bool socket_address(const std::string& path, SOCKADDR_UN& addr) {
+    const std::string name = qemu_path(path);
+    if (name.empty() || name.size() >= sizeof(addr.sun_path)) return false;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, name.c_str(), name.size() + 1);
+    return true;
+}
+
+// The command that makes QEMU write its screen to `path`; "" when QEMU can't open that path.
+std::string screendump_cmd(const std::string& path) {
+    std::string name = qemu_path(path);
+    if (name.empty()) return {};
+    for (char& c : name) if (c == '\\') c = '/';
+    return "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"" + name + "\",\"device\":\"gfx\",\"head\":0,\"format\":\"ppm\"}}";
+}
+const char* kNoScreendumpPath = "QEMU can't write to WSM's folder: its name has no 8.3 (ASCII) form on this drive";
+
 class QmpUnixConn {
 public:
     QmpUnixConn() = default;
@@ -43,12 +61,10 @@ public:
         setsockopt(sock_, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&to), sizeof(to));
 
         SOCKADDR_UN addr{};
-        addr.sun_family = AF_UNIX;
-        if (socket_path.size() >= sizeof(addr.sun_path)) {
+        if (!socket_address(socket_path, addr)) {
             close();
             return false;
         }
-        std::memcpy(addr.sun_path, socket_path.c_str(), socket_path.size() + 1);
 
         if (connect(sock_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
             close();
@@ -194,13 +210,9 @@ bool QmpUnixClient::execute(const std::string& json_cmd, std::string& response, 
 }
 
 bool QmpUnixClient::capture_screendump_ppm(const std::string& out_ppm_path, std::string& err) const {
-    std::string escaped;
-    for (char c : out_ppm_path) {
-        if (c == '\\') escaped += "/";
-        else escaped.push_back(c);
-    }
     std::string resp;
-    std::string cmd = "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"" + escaped + "\",\"device\":\"gfx\",\"head\":0,\"format\":\"ppm\"}}";
+    const std::string cmd = screendump_cmd(out_ppm_path);
+    if (cmd.empty()) { err = kNoScreendumpPath; return false; }
     if (!execute(cmd, resp, 5000)) {
         err = resp.empty() ? "QMP AF_UNIX screendump failed" : resp;
         return false;
@@ -439,9 +451,7 @@ bool QmpSession::connect_locked(uint32_t timeout_ms) {
                          WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (s == INVALID_SOCKET) return false;
     SOCKADDR_UN addr{};
-    addr.sun_family = AF_UNIX;
-    if (own_.size() >= sizeof(addr.sun_path)) { closesocket(s); return false; }
-    std::memcpy(addr.sun_path, own_.c_str(), own_.size() + 1);
+    if (!socket_address(own_, addr)) { closesocket(s); return false; }
     DWORD to = timeout_ms;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&to), sizeof(to));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&to), sizeof(to));
@@ -493,11 +503,10 @@ bool QmpSession::execute(const std::string& json_cmd, std::string& response, uin
 }
 
 bool QmpSession::capture_screendump_ppm(const std::string& out_ppm_path, std::string& err) {
-    std::string escaped;
-    for (char c : out_ppm_path) escaped.push_back(c == '\\' ? '/' : c);
     std::string resp;
-    if (!execute("{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"" + escaped +
-                 "\",\"device\":\"gfx\",\"head\":0,\"format\":\"ppm\"}}", resp, 5000)) {
+    const std::string cmd = screendump_cmd(out_ppm_path);
+    if (cmd.empty()) { err = kNoScreendumpPath; return false; }
+    if (!execute(cmd, resp, 5000)) {
         err = resp.empty() ? "QMP screendump failed" : resp;
         return false;
     }

@@ -42,7 +42,7 @@ RuntimeHost::RuntimeHost(std::string root, std::string vm) : root_(std::move(roo
 }
 
 int RuntimeHost::reims(const std::string& args, std::string* out) const {
-    SetEnvironmentVariableA("XDG_DATA_HOME", (root_ + "\\runtime").c_str());
+    SetEnvironmentVariableA("XDG_DATA_HOME", reims_data_home(root_).c_str());
     SetEnvironmentVariableA("XDG_CACHE_HOME", (root_ + "\\cache").c_str());
     if (args.rfind("start ", 0) == 0) wsm::core::keep_previous_run_logs(root_, vm_dir_);
     std::string cmd = "\"" + reims_ctl_ + "\" " + args;
@@ -150,6 +150,7 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
         }
         return done();
     }
+    if (err = qemu_folder_problem(root_); !err.empty()) return false;
     std::lock_guard<std::mutex> l(mu_);
     // A PID may now belong to another program. Preserve its file for diagnostics, and
     // never let a stale PID prevent startup or cause an unrelated process to be stopped.
@@ -268,11 +269,9 @@ void RuntimeHost::apply_profile() {
     // marker file could claim options that are gone): frames pushed by QEMU's VNC server, zero
     // writes stored as nothing (so the image can shrink), and two QMP sockets of WSM's own,
     // held open for input and frame capture (QEMU serves one client per QMP socket).
-    std::string d = vm_dir_;
-    for (auto& c : d) if (c == '\\') c = '/';
-    if (all.find("unix:" + d + "/wsm-cap.sock") == std::string::npos ||
+    if (all.find(qmp_socket_option(vm_dir_, "wsm-cap.sock")) == std::string::npos ||
         all.find("l2-cache-size=32M") == std::string::npos ||
-        all.find("unix:" + d + "/qmp.sock") == std::string::npos ||
+        all.find(qmp_socket_option(vm_dir_, "qmp.sock")) == std::string::npos ||
         has_work_disk() != (all.find("id=wsmwork") != std::string::npos)) {
         reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"");
     }
@@ -313,11 +312,9 @@ void RuntimeHost::confirm_disk_profile(bool came_up) {
 }
 
 std::string RuntimeHost::wsm_extra_args() const {
-    std::string d = vm_dir_;
-    for (auto& c : d) if (c == '\\') c = '/';
     std::string a = "-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
-                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-in.sock,server=on,wait=off") +
-                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-cap.sock,server=on,wait=off") +
+                    " -qmp " + qemu_extra_arg(qmp_socket_option(vm_dir_, "wsm-in.sock")) +
+                    " -qmp " + qemu_extra_arg(qmp_socket_option(vm_dir_, "wsm-cap.sock")) +
                     wsm_base_extra_args(vm_dir_);
     if (has_work_disk()) a += " " + work_disk_extra_args(vm_dir_ + "\\" + kWorkDisk);
     return a;

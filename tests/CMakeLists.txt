@@ -27,6 +27,10 @@ add_executable(wsm_qmp_inheritance_tests wsm_qmp_inheritance_tests.cpp)
 target_link_libraries(wsm_qmp_inheritance_tests PRIVATE wsm-core)
 add_test(NAME wsm_qmp_inheritance_tests COMMAND wsm_qmp_inheritance_tests)
 
+add_executable(wsm_unicode_path_tests wsm_unicode_path_tests.cpp)
+target_link_libraries(wsm_unicode_path_tests PRIVATE wsm-appman)
+add_test(NAME wsm_unicode_path_tests COMMAND wsm_unicode_path_tests)
+
 add_executable(wsm_runtime_storage_tests wsm_runtime_storage_tests.cpp)
 target_link_libraries(wsm_runtime_storage_tests PRIVATE wsm-appman)
 add_test(NAME wsm_runtime_storage_tests COMMAND wsm_runtime_storage_tests)
