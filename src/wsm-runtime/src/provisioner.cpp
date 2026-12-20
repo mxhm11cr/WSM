@@ -8,6 +8,7 @@
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/guest_app_path.hpp"
 #include "wsm/runtime_storage.hpp"
+#include "wsm/reims_registry.hpp"
 #include "wsm/recovery_script.hpp"
 #include "wsm/setup_resume.hpp"
 #include "wsm/ssh_tools.hpp"
@@ -529,6 +530,25 @@ bool Provisioner::open_recovery_terminal() {
 
 // ---------------------------------------------------------------- steps
 
+// A VM that lost its vm.toml (its folder was deleted, or the PC stopped while it was being made)
+// blocks `create` for good, as a name still in reims-ctl's list or as a folder that isn't empty.
+// Clears both, keeping the files; false when there was nothing of this installation's to clear.
+bool Provisioner::clear_broken_runtime(const std::string& create_output) {
+    const bool listed = create_output.find("a VM named " + vm_ + " already exists") != std::string::npos;
+    if (!listed && create_output.find("is not empty: choose a new or empty directory") == std::string::npos) return false;
+    if (listed) {
+        char config[MAX_PATH] = {};
+        const DWORD n = GetEnvironmentVariableA("REIMS_CTL_CONFIG_DIR", config, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH || !registration_is_stale(fs::path(config) / "vms.toml", vm_, vm_dir_)) return false;
+    }
+    fs::path kept;
+    if (vm_running() || !set_aside_broken_vm(vm_dir_, kept)) return false;
+    if (!kept.empty()) log("the runtime's settings (vm.toml) are gone; its other files are kept in " + kept.string());
+    if (listed && reims("delete " + vm_ + " --yes --keep-files") != 0) return false;
+    log("cleared a broken runtime entry; creating the runtime again");
+    return true;
+}
+
 bool Provisioner::step_create_runtime() {
     if (fs::exists(vm_dir_ + "\\vm.toml")) { log("reusing existing runtime definition"); return true; }
     auto p = plan();
@@ -551,8 +571,10 @@ bool Provisioner::step_create_runtime() {
     SYSTEM_INFO si{}; GetSystemInfo(&si);
     const int setup_cpus = si.dwNumberOfProcessors >= 16 ? 8 : si.dwNumberOfProcessors >= 12 ? 6 : 4;
     const int ssh_port = pick_free_ssh_port(kDefaultSshPort);
-    int rc = reims("create wsm-default" + source + " --memory " + memory_arg + " --cpus " + std::to_string(setup_cpus) +
-                   " --ssh-port " + std::to_string(ssh_port > 0 ? ssh_port : kDefaultSshPort) + " --network false --audio false", &create_output);
+    const std::string create = "create wsm-default" + source + " --memory " + memory_arg + " --cpus " + std::to_string(setup_cpus) +
+                   " --ssh-port " + std::to_string(ssh_port > 0 ? ssh_port : kDefaultSshPort) + " --network false --audio false";
+    int rc = reims(create, &create_output);
+    if (rc != 0 && clear_broken_runtime(create_output)) rc = reims(create, &create_output);
     if (rc != 0) {
         if (create_output.find("a VM named wsm-default already exists") != std::string::npos)
             fail("A WSM runtime with this name is already registered elsewhere. Save a diagnostic report so the existing runtime can be located safely.");

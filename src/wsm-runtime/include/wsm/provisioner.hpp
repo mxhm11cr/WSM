@@ -65,6 +65,7 @@ private:
     void set(ProvState s, double pct, const std::string& title, const std::string& detail = {});
     void fail(const std::string& why);
     bool step_create_runtime();
+    bool clear_broken_runtime(const std::string& create_output);
     bool step_boot_recovery(bool* setup_detected = nullptr);
     bool step_install();
     bool step_wait_first_boot();

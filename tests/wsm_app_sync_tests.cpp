@@ -460,6 +460,44 @@ int main() {
     CHECK(should_isolate_reims_registry(root));
     fs::remove(vm_dir / "vm.toml"); fs::remove(vm_dir); fs::remove(vm_dir.parent_path());
     fs::remove(vm_dir.parent_path().parent_path()); fs::remove(isolated_registry);
+    {   // A VM that lost its vm.toml no longer blocks setup (#303), and its files are kept.
+        const auto vms = root / "stale" / "vms";
+        const auto vm = vms / "wsm-default";
+        const auto list = root / "stale" / "vms.toml";
+        auto write_list = [&](const std::string& text) { std::ofstream(list, std::ios::binary | std::ios::trunc) << text; };
+        const auto u8 = vm.u8string();
+        const std::string dir(u8.begin(), u8.end());
+        fs::create_directories(vms);
+        CHECK(!registration_is_stale(list, "wsm-default", vm));                       // no list at all
+        write_list("vm = []\n");
+        CHECK(!registration_is_stale(list, "wsm-default", vm));
+        write_list("[[vm]]\nname = \"wsm-default\"\ndir = '" + dir + "'\n");
+        CHECK(registration_is_stale(list, "wsm-default", vm));
+        std::string escaped;
+        for (char c : dir) { escaped += c; if (c == '\\') escaped += c; }
+        write_list("[[vm]]\r\nname = \"other\"\r\ndir = 'X:\\other'\r\n\r\n[[vm]]\r\nname = \"wsm-default\"\r\ndir = \"" + escaped + "\"\r\n");
+        CHECK(registration_is_stale(list, "wsm-default", vm));
+        write_list("[[vm]]\nname = \"wsm-default\"\ndir = 'X:\\elsewhere\\wsm-default'\n[[vm]]\nname = \"other\"\ndir = '" + dir + "'\n");
+        CHECK(!registration_is_stale(list, "wsm-default", vm));                       // another installation's
+        write_list("[[vm]]\nname = \"wsm-default\"\ndir = '" + dir + "'\n");
+        CHECK(!registration_is_stale(list, "wsm-default", root / "gone" / "vms" / "wsm-default"));
+        fs::path kept;
+        CHECK(set_aside_broken_vm(vm, kept) && kept.empty());                         // no folder
+        fs::create_directories(vm);
+        CHECK(set_aside_broken_vm(vm, kept) && kept.empty() && fs::exists(vm));       // an empty one
+        for (const char* name : {"wsm-default.old-1", "wsm-default.old-2"}) {
+            fs::create_directories(vm);
+            { std::ofstream(vm / "disk.qcow2") << name; }
+            CHECK(set_aside_broken_vm(vm, kept) && kept == vms / name && !fs::exists(vm));
+            std::ifstream in(kept / "disk.qcow2"); std::string content; in >> content;
+            CHECK(content == name);
+        }
+        fs::create_directories(vm);
+        { std::ofstream(vm / "vm.toml") << "name"; }
+        CHECK(!registration_is_stale(list, "wsm-default", vm));                       // a whole VM is never touched
+        CHECK(!set_aside_broken_vm(vm, kept) && fs::exists(vm / "vm.toml"));
+        fs::remove_all(root / "stale");
+    }
     const auto redirected = root / "redirected-desktop";
     fs::create_directories(redirected);
     std::string report_path;
