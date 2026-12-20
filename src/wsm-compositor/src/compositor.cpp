@@ -937,6 +937,10 @@ struct RootlessCompositor::Impl {
                 DWORD border = 0xFFFFFFFE /*DWMWA_COLOR_NONE*/;
                 DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof(border));
             }
+            // No Windows input method here: while one is on (Microsoft Pinyin, Japanese ...) Windows
+            // sends VK_PROCESSKEY for every key, and nothing typed reached macOS (#271, #125). The
+            // runtime gets the keys themselves, and macOS's own input sources compose the text.
+            ImmAssociateContext(hwnd, nullptr);
             DragAcceptFiles(hwnd, TRUE);
             entry->hwnd = hwnd;
             ensure_swapchain(*entry, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
