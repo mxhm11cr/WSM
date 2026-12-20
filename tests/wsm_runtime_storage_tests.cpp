@@ -1,11 +1,24 @@
 #include "wsm/runtime_storage.hpp"
+#include "wsm/provisioner.hpp"
+#include "wsm/runtime_host.hpp"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <cstdlib>
 
-int main() {
+// "Quit WSM completely" while setup runs: wsmd ends with ExitProcess, in the middle of setup.
+static int quit_during_setup(const std::string& root) {
+    static wsm::runtime::Provisioner setup(root);
+    std::string error;
+    if (!setup.begin(true, error)) return 1;
+    while (setup.busy())
+        if (std::filesystem::exists(root + "\\runtime\\config\\setup-running")) ExitProcess(0);
+    return 2;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--quit-during-setup") return quit_during_setup(argv[2]);
     // #273: a portable WSM on an exFAT drive. NTFS and ReFS are fine, an unknown format isn't judged.
     if (!wsm::runtime::drive_format_message("E:", "NTFS").empty() || !wsm::runtime::drive_format_message("D:", "ReFS").empty() ||
         !wsm::runtime::drive_format_message("D:", "").empty() ||
@@ -133,6 +146,32 @@ int main() {
         if (wsm::runtime::open_existing_runtime(new_wsm, old_wsm, error, opened)) return 38;   // already has one
         if (!fs::exists(vm / "disk.qcow2")) return 39;                                       // nothing moved
         if (!RemoveDirectoryW((new_wsm / "runtime/reims-ctl/vms").c_str())) return 40;
+    }
+    // Quitting in the middle of setup left setup-running behind: the next wsmd refused another
+    // storage location or installer and never started macOS.
+    {
+        const auto quit_root = base / "quit-app", lock = quit_root / "runtime/config/setup-running";
+        fs::create_directories(quit_root);
+        char self[MAX_PATH]{};
+        GetModuleFileNameA(nullptr, self, MAX_PATH);
+        std::string line = "\"" + std::string(self) + "\" --quit-during-setup \"" + quit_root.string() + "\"";
+        STARTUPINFOA si{}; si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return 41;
+        if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 1); return 42; }
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        if (!fs::exists(lock)) return 43;
+        const auto vm = quit_root / "runtime/reims-ctl/vms/wsm-default";
+        fs::create_directories(vm);
+        std::ofstream(vm / "vm.toml") << "name = \"wsm-default\"\n";
+        wsm::runtime::RuntimeHost host(quit_root.string());
+        if (host.ensure_running(error) || error != "macOS is still being set up.") return 44;
+        wsm::runtime::Provisioner next(quit_root.string());
+        if (next.clear_stale_lock(true) || !fs::exists(lock)) return 45;    // its macOS still runs: keep
+        if (!next.clear_stale_lock(false) || fs::exists(lock)) return 46;
+        if (next.clear_stale_lock(false)) return 47;                        // nothing left to clear
+        error.clear();
+        if (host.ensure_running(error) || error == "macOS is still being set up.") return 48;
     }
     // Delete the test junctions themselves before recursively cleaning this verified unique test directory.
     for (auto suffix : {"runtime/reims-ctl/vms", "runtime/reims-ctl/installers", "cache/tmp"})

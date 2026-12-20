@@ -1437,6 +1437,9 @@ int main() {
 
     std::cout << "[wsmd] WSM Runtime Daemon listening on http://127.0.0.1:17421\n";
 
+    // Only now: with the port, this is the only wsmd, so no other one's setup is running.
+    provisioner.clear_stale_lock(runtime.status().pid != 0);
+
     std::atomic<int> tray_request{-1};
     wsm::runtime::TrayIcon tray;
     tray.start([&](wsm::runtime::TrayAction action) { tray_request.store(static_cast<int>(action)); });
