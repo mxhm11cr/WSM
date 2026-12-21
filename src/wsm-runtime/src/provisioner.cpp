@@ -1152,6 +1152,15 @@ Provisioner::SetupLock::SetupLock(const std::string& root) : path_(root + "\\run
 }
 Provisioner::SetupLock::~SetupLock() { std::error_code ec; fs::remove(path_, ec); }
 
+bool Provisioner::clear_stale_lock(bool runtime_running) {
+    // A macOS still running from that setup stays protected until setup continues.
+    if (runtime_running || busy()) return false;
+    std::error_code ec;
+    if (!fs::remove(root_ + "\\runtime\\config\\setup-running", ec)) return false;
+    log("WSM ended during the last setup; cleared its setup-running file");
+    return true;
+}
+
 // Power off, wait until that QEMU is really gone (it holds the SSH port and the disk for a
 // moment after the stop), then start; a start that fails is retried.
 bool Provisioner::restart_vm() {

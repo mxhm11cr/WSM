@@ -55,6 +55,9 @@ public:
     ProvSnapshot snapshot() const;
     std::string to_json() const;
     bool busy() const { return running_.load(); }
+    // Removes the setup-running file of a wsmd that ended during setup (quit, crash, PC restart).
+    // Only for the one wsmd of this installation, at its start. True when there was one to remove.
+    bool clear_stale_lock(bool runtime_running);
     // Runs only the first-boot setup (WSM's user, SSH key, auto-login, sudo) against an installed
     // runtime, in the background: repairs a runtime WSM can't log in to, and tests the step on a
     // copy (vm/ssh_port of that copy). Progress and result come through snapshot().
