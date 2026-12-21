@@ -2,6 +2,7 @@
 // WSM library. Talks to wsmd on 127.0.0.1:17421. Never shows virtualization vocabulary to the user.
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:17421";
 const $ = (id) => document.getElementById(id);
+const T = (s) => (window.wsmTranslate ? window.wsmTranslate(s) : s);
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SYSTEM_APPS = [
   { id: "com.apple.finder", name: "Finder", path: "/System/Library/CoreServices/Finder.app" },
@@ -511,7 +512,7 @@ function showSettingsPage(name) {
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     if (on) {
-      $("settings-page-title").textContent = b.querySelector(".nav-label").textContent.trim();
+      $("settings-page-title").textContent = b.dataset.title || b.querySelector(".nav-label").textContent.trim();
       $("settings-page-sub").textContent = b.dataset.sub || "";
       $("settings-page-icon").innerHTML = b.querySelector(".nav-ico").innerHTML;
       $("settings-page-icon").dataset.page = name;
@@ -539,7 +540,7 @@ $("rt-toggle").onclick = async () => {
   refreshRuntime();
 };
 $("rt-stop").onclick = async () => {
-  if (!confirm("Shut down macOS? Open Mac apps will close.")) return;
+  if (!confirm(T("Shut down macOS? Open Mac apps will close."))) return;
   const r = await api("/api/vm/stop", { method: "POST" });
   if (!r.ok) toast(r.error || "Couldn't shut down the runtime.", "bad");
   refreshRuntime();
@@ -584,7 +585,7 @@ $("res-apply").onclick = async () => {
   catch { r = { ok: false }; }
   if (!r.ok) { toast(r.error || "Couldn't change the runtime's resources.", "bad"); await refreshResources(); return; }
   await refreshResources();
-  if (r.restart_needed && confirm("Restart macOS now to use the new resources? Open Mac apps will close.")) {
+  if (r.restart_needed && confirm(T("Restart macOS now to use the new resources? Open Mac apps will close."))) {
     const s = await api("/api/vm/stop", { method: "POST" });
     if (s.ok) await api("/api/vm/start", { method: "POST" });
     refreshRuntime();
@@ -622,14 +623,14 @@ async function refreshDisplay() {
   const native = d.host_width ? `${d.host_width}x${d.host_height}` : "";
   sizes.forEach(([v, label]) => {
     const o = document.createElement("option"); o.value = v;
-    o.textContent = label + (v === native ? " — same as this PC's screen" : "");
+    o.textContent = label + (v === native ? T(" — same as this PC's screen") : "");
     sel.appendChild(o);
   });
   sel.value = d.resolution;
   $("display-apply").disabled = true;
-  $("display-note").textContent = "The size of macOS' screen: Mac windows can be at most this big. " +
-    (d.host_width ? `This PC's screen is ${d.host_width} × ${d.host_height}. ` : "") +
-    "Larger sizes use more of the GPU and CPU while apps are open.";
+  $("display-note").textContent = T("The size of macOS' screen: Mac windows can be at most this big.") + " " +
+    (d.host_width ? T(`This PC's screen is ${d.host_width} × ${d.host_height}.`) + " " : "") +
+    T("Larger sizes use more of the GPU and CPU while apps are open.");
   $("display-row").hidden = false;
 }
 $("display-size").onchange = () => { if (displayLoaded) $("display-apply").disabled = $("display-size").value === displayLoaded.resolution; };
@@ -640,7 +641,7 @@ $("display-apply").onclick = async () => {
   catch { r = { ok: false }; }
   if (!r.ok) { toast(r.error || "Couldn't change the Mac screen size.", "bad"); await refreshDisplay(); return; }
   await refreshDisplay();
-  if (r.restart_needed && confirm("Restart macOS now to use the new screen size? Open Mac apps will close.")) {
+  if (r.restart_needed && confirm(T("Restart macOS now to use the new screen size? Open Mac apps will close."))) {
     const s = await api("/api/vm/stop", { method: "POST" });
     if (s.ok) await api("/api/vm/start", { method: "POST" });
     refreshRuntime();
@@ -661,18 +662,18 @@ async function refreshGraphics() {
   const b = $("graphics-toggle");
   let note;
   if (g.mode === "reims-vgpu") {
-    note = `GPU acceleration${gpu}.`;
-    if (g.macos27) note += " macOS 27 needs it.";
-    else note += " If Mac windows stay black, compatible graphics draw them without the GPU (slower, no 3D).";
-    if (g.gpu_lost > 0) note += " The GPU stopped drawing today and WSM restarted macOS" +
-      (g.macos27 || g.gpu_lost > 1 ? "." : "; if it happens again, WSM switches to compatible graphics.");
+    note = T(`GPU acceleration${gpu}.`);
+    if (g.macos27) note += " " + T("macOS 27 needs it.");
+    else note += " " + T("If Mac windows stay black, compatible graphics draw them without the GPU (slower, no 3D).");
+    if (g.gpu_lost > 0) note += " " + T("The GPU stopped drawing today and WSM restarted macOS" +
+      (g.macos27 || g.gpu_lost > 1 ? "." : "; if it happens again, WSM switches to compatible graphics."));
     b.textContent = "Use compatible graphics";
     b.hidden = !!g.macos27;
   } else {
-    const why = g.fallback && g.fallback.reason === "device-lost" ? " WSM switched to them because the GPU stopped drawing twice."
-              : g.fallback && g.fallback.reason === "below-floor" ? " WSM switched to them because this GPU lacks Vulkan features WSM's GPU acceleration needs."
+    const why = g.fallback && g.fallback.reason === "device-lost" ? " " + T("WSM switched to them because the GPU stopped drawing twice.")
+              : g.fallback && g.fallback.reason === "below-floor" ? " " + T("WSM switched to them because this GPU lacks Vulkan features WSM's GPU acceleration needs.")
               : "";
-    note = "Compatible graphics: every app shows, but without GPU acceleration (slower, no 3D or WebGL)." + why;
+    note = T("Compatible graphics: every app shows, but without GPU acceleration (slower, no 3D or WebGL).") + why;
     b.textContent = "Use GPU acceleration";
     b.hidden = false;
   }
@@ -689,7 +690,7 @@ $("graphics-toggle").onclick = async () => {
   const msg = want === "vmware-svga"
     ? "Switch to compatible graphics?\n\nmacOS restarts and open Mac apps close. Apps draw without the GPU: slower, and 3D, maps and WebGL may not show."
     : "Turn GPU acceleration back on?\n\nmacOS restarts and open Mac apps close.";
-  if (!confirm(msg)) return;
+  if (!confirm(T(msg))) return;
   const b = $("graphics-toggle"); b.disabled = true;
   let r;
   try { r = await api("/api/settings/graphics", { method: "POST", body: JSON.stringify({ mode: want }) }); }
@@ -713,7 +714,7 @@ async function refreshUpdate() {
   b.disabled = !!(u.checking || u.installing);
   if (u.installing) { note.textContent = `Installing WSM ${u.latest}… WSM closes and opens again.`; b.textContent = "Updating"; }
   else if (u.checking) { note.textContent = "Checking for updates…"; b.textContent = "Checking"; }
-  else if (u.available) { note.textContent = `WSM ${u.latest} is available.` + (u.winget ? " It installs through winget." : ""); b.textContent = `Update to ${u.latest}`; }
+  else if (u.available) { note.textContent = T(`WSM ${u.latest} is available.`) + (u.winget ? " " + T("It installs through winget.") : ""); b.textContent = `Update to ${u.latest}`; }
   else if (u.error) { note.textContent = u.error; b.textContent = "Check now"; }
   else if (u.checked_at) { note.textContent = `Up to date. Last checked ${new Date(u.checked_at * 1000).toLocaleString()}.`; b.textContent = "Check now"; }
   else { note.textContent = "Checks for updates once a day."; b.textContent = "Check now"; }
@@ -722,7 +723,7 @@ async function refreshUpdate() {
 }
 $("update-action").onclick = async () => {
   if (updateState?.available) {
-    if (!confirm(`Install WSM ${updateState.latest} now? macOS shuts down and WSM closes during the update. Save your work in Mac apps first.`)) return;
+    if (!confirm(T(`Install WSM ${updateState.latest} now? macOS shuts down and WSM closes during the update. Save your work in Mac apps first.`))) return;
     $("update-action").disabled = true;
     const r = await api("/api/update/install", { method: "POST" });
     if (!r.ok) toast(r.error || "The update couldn't be started.", "bad");
@@ -743,8 +744,9 @@ async function refreshUiScale() {
   let r;
   try { r = await api("/api/settings/ui-scale"); } catch { return; }
   $("ui-scale-select").value = r.setting;
-  $("ui-scale-note").textContent = "How big Mac apps and their text appear. Auto matches Windows' display scaling" +
-    (r.setting === "auto" ? ` (${r.scale}% on this PC).` : ".");
+  $("ui-scale-note").textContent = r.setting === "auto"
+    ? T(`How big Mac apps and their text appear. Auto matches Windows' display scaling (${r.scale}% on this PC).`)
+    : T("How big Mac apps and their text appear. Auto matches Windows' display scaling.");
 }
 $("ui-scale-select").onchange = async () => {
   const sel = $("ui-scale-select");
@@ -850,7 +852,8 @@ async function refreshUsbDevices() {
       const row = document.createElement("div"); row.className = "row";
       const name = document.createElement("span");
       const hex = (n) => (n ?? 0x05ac).toString(16).padStart(4, "0");
-      name.textContent = `${d.kind === "bluetooth" ? "Bluetooth adapter" : d.auto ? "iPhone or iPad" : "Apple device"} · ${hex(d.vendor)}:${hex(d.product)}${d.attached ? " · in macOS" : ""}`;
+      const kindLabel = T(d.kind === "bluetooth" ? "Bluetooth adapter" : d.auto ? "iPhone or iPad" : "Apple device");
+      name.textContent = `${kindLabel} · ${hex(d.vendor)}:${hex(d.product)}${d.attached ? " · " + T("in macOS") : ""}`;
       const button = document.createElement("button"); button.className = "btn";
       button.textContent = d.attached ? "Disconnect" : "Connect";
       button.onclick = async () => {
@@ -993,8 +996,10 @@ async function checkMacos27() {
     note.textContent = `Removed. WSM gives the ${(last.frees_mb / 1024).toFixed(0)} GB back to Windows the next time no Mac app is open.`;
   } else if (last.has26) {
     row.hidden = false; btn.hidden = false;
-    note.textContent = "macOS 27 was built from macOS 26, which is still on the disk" + (last.frees_mb > 0 ? ` and takes ${(last.frees_mb / 1024).toFixed(0)} GB.` : ".") +
-      (last.recovery_file ? "" : " It stays: this runtime can't start Recovery without it.");
+    note.textContent = (last.frees_mb > 0
+      ? T(`macOS 27 was built from macOS 26, which is still on the disk and takes ${(last.frees_mb / 1024).toFixed(0)} GB.`)
+      : T("macOS 27 was built from macOS 26, which is still on the disk.")) +
+      (last.recovery_file ? "" : " " + T("It stays: this runtime can't start Recovery without it."));
     btn.disabled = !last.recovery_file;
   } else {
     row.hidden = true;
@@ -1002,8 +1007,8 @@ async function checkMacos27() {
   if (last.error) note.textContent += ` (${last.error})`;
 }
 $("remove-macos26").onclick = async () => {
-  if (!confirm("Remove macOS 26?\n\nFiles you kept in macOS 26 are deleted, and you can't go back to macOS 26 again without reinstalling. " +
-               "macOS 27, its apps and files stay, and so does Recovery.")) return;
+  if (!confirm(T("Remove macOS 26?\n\nFiles you kept in macOS 26 are deleted, and you can't go back to macOS 26 again without reinstalling. " +
+               "macOS 27, its apps and files stay, and so does Recovery."))) return;
   const r = await api("/api/macos27/remove-26", { method: "POST", body: JSON.stringify({ confirm: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start removing macOS 26.", "bad"); return; }
   toast("Removing macOS 26…", "ok");
@@ -1028,8 +1033,8 @@ async function checkMacos27Build() {
   }
   if (b.busy || b.state === "running") {
     row.hidden = false; btn.hidden = true;
-    note.textContent = `Building macOS 27, step ${b.index + 1} of ${b.count}: ${b.label}…` + (b.detail ? ` (${b.detail})` : "") +
-      " You can close this window; WSM carries on.";
+    note.textContent = T(`Building macOS 27, step ${b.index + 1} of ${b.count}: ${b.label}…`) + (b.detail ? ` (${b.detail})` : "") +
+      " " + T("You can close this window; WSM carries on.");
     checkAgain(checkMacos27Build, 15000);
     return;
   }
@@ -1040,9 +1045,9 @@ async function checkMacos27Build() {
   }
   if (b.state === "failed") {
     row.hidden = false; btn.hidden = false; btn.textContent = "Try again";
-    note.textContent = `The build stopped at "${b.label}": ${b.error} ` +
-      (b.step === "firstboot" || b.step === "finish" ? (b.on26 ? "" : "Go back to macOS 26 below to keep working meanwhile. ") : "macOS 26 keeps working. ") +
-      "Try again carries on from this step.";
+    note.textContent = T(`The build stopped at "${b.label}": ${b.error}`) + " " +
+      (b.step === "firstboot" || b.step === "finish" ? (b.on26 ? "" : T("Go back to macOS 26 below to keep working meanwhile.") + " ") : T("macOS 26 keeps working.") + " ") +
+      T("Try again carries on from this step.");
     return;
   }
   row.hidden = !on26 || b.on26 || state.runtime !== "ready";
@@ -1081,18 +1086,18 @@ function showMacosSwitch(b, last) {
   else if (!b.apps) appsNote.textContent = "WSM copies the apps you had in macOS 26, with their settings, once macOS 27 has started.";
   else if (b.apps.error) appsNote.textContent = `The apps couldn't be copied: ${b.apps.error}`;
   else {
-    appsNote.textContent = !b.apps.brought && !b.apps.no_room && !b.apps.failed ? "macOS 27 has all the apps you had in macOS 26."
-      : (b.apps.brought === 1 ? "1 app was" : `${b.apps.brought} apps were`) + " copied into macOS 27. You may have to sign in to them again.";
-    if (b.apps.no_room) appsNote.textContent += ` Not enough space for: ${b.apps.no_room}.`;
-    if (b.apps.failed) appsNote.textContent += ` Couldn't be copied: ${b.apps.failed}.`;
+    appsNote.textContent = (!b.apps.brought && !b.apps.no_room && !b.apps.failed ? T("macOS 27 has all the apps you had in macOS 26.")
+      : T((b.apps.brought === 1 ? "1 app was" : `${b.apps.brought} apps were`) + " copied into macOS 27. You may have to sign in to them again."));
+    if (b.apps.no_room) appsNote.textContent += " " + T(`Not enough space for: ${b.apps.no_room}.`);
+    if (b.apps.failed) appsNote.textContent += " " + T(`Couldn't be copied: ${b.apps.failed}.`);
   }
 }
 $("macos-switch").onclick = async () => {
   const to = $("macos-switch").dataset.to;
-  if (!confirm(to === "26"
+  if (!confirm(T(to === "26"
     ? "Go back to macOS 26?\n\nmacOS restarts, so save your work in Mac apps first. Your macOS 26 is as you left it: apps and files you added in macOS 27 stay in macOS 27. " +
       "Nothing is deleted, and you can switch again here.\n\nIf macOS 26 doesn't start, WSM goes back to macOS 27 by itself."
-    : "Switch to macOS 27?\n\nmacOS restarts, so save your work in Mac apps first. Nothing is deleted, and you can go back here.")) return;
+    : "Switch to macOS 27?\n\nmacOS restarts, so save your work in Mac apps first. Nothing is deleted, and you can go back here."))) return;
   const r = await api("/api/macos27/switch", { method: "POST", body: JSON.stringify({ confirm: true, to }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't switch macOS.", "bad"); return; }
   toast(`Switching to macOS ${to}…`, "ok");
@@ -1106,11 +1111,11 @@ $("macos27-apps").onclick = async () => {
 };
 $("macos27-license-link").onclick = (e) => { e.preventDefault(); api("/api/macos27/license", { method: "POST" }).catch(() => null); };
 $("macos27-build").onclick = async () => {
-  if (!confirm("Build macOS 27?\n\nWSM downloads Apple's macOS 27.2 (27 GB) and Liberator inside macOS 26 and builds macOS 27 next to it. " +
+  if (!confirm(T("Build macOS 27?\n\nWSM downloads Apple's macOS 27.2 (27 GB) and Liberator inside macOS 26 and builds macOS 27 next to it. " +
                "It takes a few hours; macOS restarts a few times and Mac apps are slow meanwhile. macOS 27 needs GPU acceleration.\n\n" +
-               "macOS 26 and its files stay. If the build stops, macOS 26 keeps working.")) return;
-  if (!confirm("Liberator is made by nullmoth and is free for noncommercial use only (PolyForm Noncommercial License 1.0.0). " +
-               "WSM downloads it from its official release and checks it.\n\nDo you accept Liberator's license?")) return;
+               "macOS 26 and its files stay. If the build stops, macOS 26 keeps working."))) return;
+  if (!confirm(T("Liberator is made by nullmoth and is free for noncommercial use only (PolyForm Noncommercial License 1.0.0). " +
+               "WSM downloads it from its official release and checks it.\n\nDo you accept Liberator's license?"))) return;
   const r = await api("/api/macos27/build", { method: "POST", body: JSON.stringify({ confirm: true, license: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start building macOS 27.", "bad"); return; }
   toast("Building macOS 27…", "ok");

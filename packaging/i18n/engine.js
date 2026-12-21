@@ -4,7 +4,7 @@
   const tableOf = (loc) => {
     if (!maps[loc]) {
       const m = new Map();
-      KEYS.forEach((k, i) => m.set(k.trim(), TABLES[loc][i].trim()));
+      KEYS.forEach((k, i) => { if (TABLES[loc][i]) m.set(k.trim(), TABLES[loc][i].trim()); });
       maps[loc] = m;
     }
     return maps[loc];
@@ -19,9 +19,10 @@
     const m = tableOf(locale);
     if (m.has(body)) return leading + m.get(body) + trailing;
     for (let i = 0; i < PATTERNS.length; i++)
-      if (PATTERNS[i].test(body)) return leading + body.replace(PATTERNS[i], DYNAMIC[locale][i]) + trailing;
+      if (PATTERNS[i].test(body) && DYNAMIC[locale][i]) return leading + body.replace(PATTERNS[i], DYNAMIC[locale][i]) + trailing;
     return value;
   };
+  window.wsmTranslate = translate;
 
   const textSource = new WeakMap();
   const textRendered = new WeakMap();

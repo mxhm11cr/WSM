@@ -2,26 +2,31 @@
 # translation file per language (N|text, dN|pattern replacement). Every line must be there.
 import json, sys, os
 here = os.path.dirname(os.path.abspath(__file__))
-keys = json.load(open(os.path.join(here, 'keys.json'), encoding='utf-8'))[:187]
+keys = json.load(open(os.path.join(here, 'keys.json'), encoding='utf-8'))
 zh = json.load(open(os.path.join(here, 'zh.json'), encoding='utf-8'))
 langs = [('en', 'English'), ('zh-CN', '简体中文'), ('hr', 'Hrvatski'), ('de', 'Deutsch'), ('es', 'Español'),
          ('fr', 'Français'), ('it', 'Italiano'), ('pt-BR', 'Português (Brasil)'), ('pl', 'Polski'),
          ('ru', 'Русский'), ('ja', '日本語'), ('ko', '한국어'), ('tr', 'Türkçe')]
 pats = zh['pats']
+missing_zh = [k for k in keys if k not in zh['zh']]
+if missing_zh: sys.exit('zh-CN: missing %s' % missing_zh)
+if len(zh['zhd']) != len(pats): sys.exit('zh-CN: zhd count %d != pats count %d' % (len(zh['zhd']), len(pats)))
 tables = {'zh-CN': [zh['zh'][k] for k in keys]}
 dyns = {'zh-CN': zh['zhd']}
+base_keys = min(187, len(keys))
+base_pats = min(13, len(pats))
 for code, _ in langs[2:]:
     t, d = {}, {}
     for line in open(os.path.join(here, code + '.txt'), encoding='utf-8').read().split('\n'):
         if not line: continue
         n, _, text = line.partition('|')
         (d if n.startswith('d') else t)[int(n.lstrip('d'))] = text
-    missing = [i for i in range(len(keys)) if i not in t] + ['d%d' % i for i in range(len(pats)) if i not in d]
+    missing = [i for i in range(base_keys) if i not in t] + ['d%d' % i for i in range(base_pats) if i not in d]
     if missing: sys.exit('%s: missing %s' % (code, missing))
     for i, r in d.items():
         if '$1' not in r: sys.exit('%s: d%d has no $1' % (code, i))
-    tables[code] = [t[i] for i in range(len(keys))]
-    dyns[code] = [d[i] for i in range(len(pats))]
+    tables[code] = [t.get(i, '') for i in range(len(keys))]
+    dyns[code] = [d.get(i, '') for i in range(len(pats))]
 dump = lambda v: json.dumps(v, ensure_ascii=False)
 out = ['"use strict";',
  '// WSM Manager\'s localization: English is the source; the other languages translate its strings.',
