@@ -198,12 +198,12 @@ function renderApps() {
   // The shelf also contains the built-in app suggestions and Add app on a fresh install.
   $("empty").hidden = true;
   shelf.hidden = false;
-  $("count").hidden = state.apps.length === 0;
-  $("count").textContent = state.apps.length;
 
   // Keyed update: tiles stay put (no re-entrance animation) when only their state changes.
   const firstPaint = !shelf.dataset.painted; shelf.dataset.painted = "1";
   const libraryApps = state.apps.filter((app) => !SYSTEM_APP_IDS.has(app.id));
+  $("count").hidden = libraryApps.length === 0;
+  $("count").textContent = libraryApps.length;
   const keep = new Set(libraryApps.map((a) => a.id));
   shelf.querySelectorAll(".tile[data-id]").forEach((n) => { if (!keep.has(n.dataset.id)) n.remove(); });
   libraryApps.forEach((app, i) => {

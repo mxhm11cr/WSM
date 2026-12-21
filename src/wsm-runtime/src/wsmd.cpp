@@ -1671,7 +1671,7 @@ int main() {
         } else if (method == "GET" && path == "/ui/setup.js") {
             resp = http_response(200, "OK", read_file_text(ui_dir + "\\setup.js"), "application/javascript; charset=utf-8");
         } else if (method == "GET" && path == "/api/apps/icon") {
-            std::string id = query.rfind("id=", 0) == 0 ? url_decode(query.substr(3)) : "";
+            std::string id = query.rfind("id=", 0) == 0 ? url_decode(query.substr(3, query.find('&') - 3)) : "";  // the UI appends &t= / &ready=1 to reload
             wsm::runtime::AppBundleInfo info;
             std::string png;
             if (!id.empty() && apps.find(id, info)) png = icon_png_cached(wsm_root, info);
