@@ -94,10 +94,11 @@ ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 ObjC.bindFunction('CGWindowListCopyWindowInfo', ['id', ['unsigned int', 'unsigned int']]);
 var so = $.NSFileHandle.fileHandleWithStandardOutput;
 function out(s) { so.writeData($(s + "\n").dataUsingEncoding($.NSUTF8StringEncoding)); }
-// The runtime's desktop is one flat colour. Nothing else is ever shown, and the host turns
-// that colour transparent where it shows through a window's rounded corners.
+// Behind single app windows the runtime's desktop is one flat colour: nothing else is ever shown,
+// and the host turns that colour transparent where it shows through a window's rounded corners.
+// Mac mode (/Library/WSM/desktop-mode) shows the whole desktop, so its wallpaper is the user's (#315).
+var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
 try {
-  var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
   var fm = $.NSFileManager.defaultManager;
   fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
   if (!fm.fileExistsAtPath(png)) {
@@ -107,10 +108,18 @@ try {
     for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
     rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
   }
-  var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
-  var cur = ws.desktopImageURLForScreen(sc);
-  if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
 } catch (e) {}
+function applyWallpaper() {
+  try {
+    var ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen, cur = ws.desktopImageURLForScreen(sc);
+    var mac = $.NSFileManager.defaultManager.fileExistsAtPath("/Library/WSM/desktop-mode");
+    var flat = !!cur && !cur.isNil() && ObjC.unwrap(cur.path) === png;
+    if (mac !== flat) return;   // Mac mode with the user's own, or app windows with the flat one
+    // Mac mode still showing the flat colour gets macOS's default, not a black desktop.
+    ws.setDesktopImageURLForScreenOptionsError(
+      $.NSURL.fileURLWithPath(mac ? "/System/Library/CoreServices/DefaultDesktop.heic" : png), sc, $(), null);
+  } catch (e) {}
+}
 var f = $.NSScreen.mainScreen.frame, vf = $.NSScreen.mainScreen.visibleFrame;
 var mh = Math.round(f.size.height - (vf.origin.y + vf.size.height));
 out("S " + Math.round(f.size.width) + " " + Math.round(f.size.height) + (mh >= 18 && mh <= 44 ? " " + mh : ""));
@@ -134,6 +143,7 @@ var pb = $.NSPasteboard.generalPasteboard, pbKey = null, pbTick = 0;
 function pbText() { var t = pb.stringForType("public.utf8-plain-text"); return (t && !t.isNil()) ? t : null; }
 (function () { var t = pbText(); pbKey = t ? t.length + ":" + t.hash : ""; })();
 while (true) {
+  if (iter % 20 == 0) applyWallpaper();   // about once a second: Mac mode can be switched any time
   if (++pbTick % 6 == 0) {
     var t = pbText(), key = t ? t.length + ":" + t.hash : "";
     if (key != pbKey) {                           // the app copied something: send it to Windows
@@ -968,7 +978,7 @@ void WindowStreamer::watch_loop() {
                                 std::string out;
                                 int trc = guest_exec("zsh ~/Library/Caches/WSM/wsm-trim.sh", &out, 120000);
                                 trim_report_ = out;
-                                if (desktop_mode_.load()) apply_guest_desktop_profile(true);
+                                apply_guest_desktop_profile(desktop_mode_.load());   // both ways: the marker may be stale
                                 prewarm_apps();
                                 mount_share();
                                 // After the first app launch has had the disk to itself.
