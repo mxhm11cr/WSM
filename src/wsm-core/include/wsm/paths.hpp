@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <shlobj.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -68,6 +69,32 @@ inline bool save_wsm_root(const std::string& new_root) {
     if (!f) return false;
     f << new_root << "\n";
     return true;
+}
+
+// `path` (in code page `cp`) as QEMU's sockets and QMP commands can use it. They take its bytes as
+// UTF-8 while everything else in QEMU takes them in the ANSI code page, so only ASCII means the same
+// file to both: a folder with other characters (a Russian user name, #304) goes by its 8.3 name.
+// An ASCII path comes back as it is. "" when a folder has no such name (8.3 names can be turned off
+// per drive).
+inline std::string qemu_path(const std::string& path, UINT cp = GetACP()) {
+    namespace fs = std::filesystem;
+    const auto ascii = [](const auto& s) { return std::all_of(s.begin(), s.end(), [](auto c) { return c > 0 && c < 0x80; }); };
+    if (cp == CP_UTF8 || ascii(path)) return path;
+    std::wstring wide(path.size(), L'\0');
+    wide.resize(MultiByteToWideChar(cp, 0, path.data(), static_cast<int>(path.size()), wide.data(), static_cast<int>(wide.size())));
+    fs::path out;
+    for (const auto& part : fs::path(wide)) {
+        if (ascii(part.native())) { out /= part; continue; }
+        // Not GetShortPathNameW: on a Japanese or Chinese Windows it leaves a short enough name alone.
+        WIN32_FIND_DATAW found{};
+        HANDLE h = FindFirstFileW((out / part).c_str(), &found);
+        if (h == INVALID_HANDLE_VALUE) return {};
+        FindClose(h);
+        const std::wstring short_name = found.cAlternateFileName;
+        if (short_name.empty() || !ascii(short_name)) return {};
+        out /= short_name;
+    }
+    return out.string();
 }
 
 // Auto-tunes guest vCPUs & RAM dynamically for ANY host PC (8 GB / 16 GB / 32 GB / 64 GB+)

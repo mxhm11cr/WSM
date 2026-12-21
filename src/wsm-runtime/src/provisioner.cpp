@@ -262,7 +262,7 @@ int Provisioner::reims(const std::string& args, std::string* out) const {
     si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = nul;
     PROCESS_INFORMATION pi{};
     // reims-ctl keeps its VMs and downloads under XDG_DATA_HOME; QEMU must never open a visible window.
-    std::string env_data = root_ + "\\runtime", env_cache = root_ + "\\cache";
+    std::string env_data = reims_data_home(root_), env_cache = root_ + "\\cache";
     SetEnvironmentVariableA("XDG_DATA_HOME", env_data.c_str());
     SetEnvironmentVariableA("XDG_CACHE_HOME", env_cache.c_str());
     std::vector<char> buf(cmd.begin(), cmd.end()); buf.push_back(0);
@@ -1746,6 +1746,7 @@ void Provisioner::run() {
     set(ProvState::Preparing, 1, "Checking this PC");
     if (!ssh_tools_available()) { fail(ssh_tools_missing_message()); return; }
     if (!fs::exists(reims_ctl_)) { fail("WSM's runtime components are missing. Reinstall WSM."); return; }
+    if (const auto problem = qemu_folder_problem(root_); !problem.empty()) { fail(problem); return; }
     // Before the download: exFAT and FAT32 can't hold the runtime (#273).
     if (const std::string drive = wsm::runtime::runtime_drive_problem(root_); !drive.empty()) { fail(drive); return; }
     slow_ = wsm::core::runtime_emulated() ? 4 : 1;
