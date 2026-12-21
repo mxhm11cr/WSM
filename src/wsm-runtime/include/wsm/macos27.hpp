@@ -201,6 +201,47 @@ inline BuildLine parse_build_output(const std::string& out, const std::string& s
     return r;
 }
 
+// ---- Bringing 26's apps into 27 (wsm27-apps.sh).
+inline constexpr const char* kAppsScript = "wsm27-apps.sh";
+inline constexpr const char* kAppsState = "macos27-apps.json";   // in runtime\config once it ran
+inline constexpr const char* kIpswName = "UniversalMac_27.2_26B123_Restore.ipsw";
+inline constexpr uint64_t kIpswBytes = 25595669503ull;
+
+struct AppsReport {
+    enum Kind { None, Running, Done, Fail } kind = None;
+    int brought = 0;
+    std::string detail;      // Running: the app being copied; Fail: why
+    std::string no_room;     // Done: apps left out for space
+    std::string failed;      // Done: apps that couldn't be copied
+};
+
+inline AppsReport parse_apps_output(const std::string& out) {
+    AppsReport r;
+    std::istringstream lines(out);
+    static const std::string tag = "WSM27-APPS: ";
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto at = line.find(tag);
+        if (at == std::string::npos) continue;
+        const std::string body = line.substr(at + tag.size());
+        const auto sp = body.find(' ');
+        const std::string word = body.substr(0, sp), rest = sp == std::string::npos ? "" : body.substr(sp + 1);
+        AppsReport n;
+        if (word == "RUNNING" || word == "STARTED") { n.kind = AppsReport::Running; n.detail = rest; }
+        else if (word == "FAIL") { n.kind = AppsReport::Fail; n.detail = rest; }
+        else if (word == "DONE") {
+            n.kind = AppsReport::Done;
+            const auto a = rest.find('|'), b = a == std::string::npos ? a : rest.find('|', a + 1);
+            if (b == std::string::npos) continue;
+            for (char c : rest.substr(0, a)) if (c >= '0' && c <= '9') n.brought = n.brought * 10 + (c - '0');
+            n.no_room = rest.substr(a + 1, b - a - 1);
+            n.failed = rest.substr(b + 1);
+        } else continue;
+        r = n;
+    }
+    return r;
+}
+
 // QEMU options that attach the work disk as a second virtio disk (macOS formats it "WSMWork").
 inline std::string work_disk_extra_args(const std::string& qcow2_path) {
     std::string p;

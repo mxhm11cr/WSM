@@ -66,7 +66,8 @@ background() {
     if [ -f "$S/$STEP.pid" ] && kill -0 "$(cat "$S/$STEP.pid")" 2>/dev/null; then say "RUNNING $STEP"; exit 0; fi
     rm -f "$S/$STEP.exit"
     # Fully detached from the SSH channel (or SSH would wait for it), and deaf to its hang-up.
-    ( trap '' HUP; cd /tmp; "$@" > "$S/$STEP.log" 2>&1; echo $? > "$S/$STEP.exit" ) > /dev/null 2>&1 < /dev/null &
+    # The inner subshell keeps a step's "set -e" stop from skipping the line that saves its code (#222).
+    ( trap '' HUP; cd /tmp; ( "$@" ) > "$S/$STEP.log" 2>&1; echo $? > "$S/$STEP.exit" ) > /dev/null 2>&1 < /dev/null &
     echo $! > "$S/$STEP.pid"
     disown 2>/dev/null || true
     say "STARTED $STEP"
@@ -110,6 +111,11 @@ do_fetch() {
 do_collections() {
     set -e
     mkdir -p -m 700 "$KC" "$KCWORK"
+    # Liberator refuses an output folder any of whose parents others can write: the work disk's root
+    # comes out 775 on some PCs (#222). mkdir -m doesn't change folders a past run made.
+    chown root:wheel "$W" 2>/dev/null || true
+    chmod 755 "$W"
+    chmod 700 "$KC" "$KCWORK"
     bash "$KIT/laydown/make-kernel-collections.sh" --out "$KC" --work "$KCWORK" --apply
     # The KDK it downloaded also has the three Apple graphics kexts 27's boot needs (fixconfig).
     dmg=$(ls "$KCWORK"/$KDK_DMG 2>/dev/null | head -1)
@@ -125,7 +131,46 @@ do_collections() {
     [ -d "$KDK/IOAcceleratorFamily2.kext" ]
 }
 
+# The restore image, downloaded here rather than by the kit: the kit asks Apple's server once and, when
+# that one request gets no answer (a short network drop in the VM), stops with "Apple's server does not
+# offer" it. This carries on from the bytes it has and only gives up after 30 minutes without any.
+# The kit then finds the file and checks its SHA-256 before it uses it (and deletes a wrong one).
+IPSW_NAME=UniversalMac_27.2_26B123_Restore.ipsw
+IPSW_URL=https://updates.cdn-apple.com/2026FallFCS/c9671975-52db-4fb5-9af2-00217169ba8d/$IPSW_NAME
+IPSW_SIZE=25595669503
+fsize() { stat -f %z "$1" 2>/dev/null || echo 0; }
+get_ipsw() {
+    local f=$LAY/$IPSW_NAME given=$W/ipsw-from-windows/$IPSW_NAME have before code rc quiet=0 refused=0 last="no answer"
+    ( umask 077; mkdir -p "$LAY" ) || return 1
+    chmod 700 "$LAY"
+    # One the user downloaded with a browser, which WSM copied from Windows' Downloads folder.
+    if [ "$(fsize "$given")" = "$IPSW_SIZE" ] && [ "$(fsize "$f")" != "$IPSW_SIZE" ]; then
+        mv -f "$given" "$f" && chown root:wheel "$f" && chmod 600 "$f" && echo "using the restore image from Windows"
+    fi
+    while have=$(fsize "$f"); [ "$have" -lt "$IPSW_SIZE" ]; do
+        before=$have
+        echo "downloading macOS 27: $((have / 1000000000)) of 25 GB"
+        ( while sleep 30; do echo "downloading macOS 27: $(($(fsize "$f") / 1000000000)) of 25 GB"; done ) & local watch=$!
+        code=$(curl -sS -f -L -C - --proto =https --proto-redir =https --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
+                    -o "$f" -w '%{http_code}' "$IPSW_URL" 2>"$S/ipsw.err"); rc=$?
+        kill $watch 2>/dev/null; wait $watch 2>/dev/null
+        [ "$(fsize "$f")" -ge "$IPSW_SIZE" ] && continue
+        last="curl $rc: $(tail -1 "$S/ipsw.err" | cut -c1-120)"
+        echo "the download paused ($last)"
+        # Really gone or refused, not a dropped connection.
+        case "$code" in 403|404|410) refused=$((refused + 1)); [ "$refused" -ge 5 ] && break;; esac
+        if [ "$(fsize "$f")" -gt "$before" ]; then quiet=0; else quiet=$((quiet + 1)); fi
+        [ "$quiet" -ge 30 ] && break
+        sleep "${WSM27_RETRY:-60}"
+    done
+    [ "$(fsize "$f")" -ge "$IPSW_SIZE" ] && return 0
+    echo "macOS 27 couldn't be downloaded from Apple ($last). Check the internet connection, VPN or DNS filter, or"
+    echo "download $IPSW_URL with your browser into Windows' Downloads folder. Then choose Try again."
+    return 1
+}
+
 do_laydown() {
+    get_ipsw || exit 5
     bash "$KIT/laydown/lay-down-27.sh" --work "$LAY" --kernel-collections "$KC" --user wsm --enable-ssh --apply
 }
 
@@ -138,9 +183,11 @@ do_install() {
 
 # Right after a restart SSH answers before macOS mounts the work disk, and a step found none of its
 # files ("run collections first" after a pause). Wait for it, and mount it if macOS didn't.
-if [ ! -d "$W" ] && diskutil info WSMWork >/dev/null 2>&1; then
+# Checked by the mount, not the folder: an empty /Volumes/WSMWork left behind isn't the disk (#222).
+work_mounted() { mount | grep -q " on $W ("; }
+if ! work_mounted && diskutil info WSMWork >/dev/null 2>&1; then
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-        [ -d "$W" ] && break
+        work_mounted && break
         diskutil mount WSMWork >/dev/null 2>&1 || true
         sleep 2
     done
@@ -246,7 +293,26 @@ fixconfig)
     # The translator's hang watchdog restarts slow (disk-bound) first boots: off.
     BA=NVRAM.Add.7C436110-AB2A-4BBB-A880-FE41995C9F82.boot-args
     args=$(plutil -extract "$BA" raw -o - "$C")
-    case " $args " in *" a2x_hangwd=0 "*) ;; *) plutil -replace "$BA" -string "$args a2x_hangwd=0" "$C";; esac
+    case " $args " in *" a2x_hangwd=0 "*) ;; *) args="$args a2x_hangwd=0";; esac
+    # Liberator's bring-up switches print every kernel and PCI message on the screen, 0.3-0.7 s a line
+    # in a VM: the kernel took ~4 min to find its disk. Without them it boots quietly (Apple logo).
+    args=$(printf '%s\n' $args | grep -v -x -E -- '-v|a2x_conlive=[0-9]+|pci_log=[0-9a-fx]+|pci_log_mode=[0-9a-fx]+' | tr '\n' ' ' | sed 's/ *$//')
+    plutil -replace "$BA" -string "$args" "$C"
+    # The kernel keeps the IOKit root busy until kernelmanagerd checks in. 27's kernelmanagerd is
+    # arm64e and crashes under the translator, so it never does, and WindowServer's IOKitWaitQuiet
+    # waited its full 240 s at every boot. Darwin 27.2 x86_64 (xnu-13432.41.4): StartIOKitMatching's
+    # adjustBusy(1) and iokitDaemonLaunched's adjustBusy(-1) on the root become adjustBusy(0).
+    # Desktop 336 s -> ~60 s on an SSD. Each Find occurs once in the kernel.
+    if ! plutil -extract Kernel.Patch xml1 -o - "$C" | grep -q "WSM: IOKit root"; then
+        n=$(plutil -extract Kernel.Patch raw -o - "$C" 2>/dev/null || echo 0)
+        for p in "StartIOKitMatching adjustBusy 1 -> 0|SIuAMAYAAL4BAAAASIPECFtd/+A=|SIuAMAYAAL4AAAAASIPECFtd/+A=" \
+                 "iokitDaemonLaunched adjustBusy -1 -> 0|SIsHvv//////kDAGAAA=|SIsHvgAAAAD/kDAGAAA="; do
+            IFS='|' read -r what find repl <<< "$p"
+            plutil -insert "Kernel.Patch.$n" -xml "<dict><key>Arch</key><string>x86_64</string><key>Base</key><string></string><key>Comment</key><string>WSM: IOKit root not held for kernelmanagerd ($what)</string><key>Count</key><integer>1</integer><key>Enabled</key><true/><key>Find</key><data>$find</data><key>Identifier</key><string>kernel</string><key>Limit</key><integer>0</integer><key>Mask</key><data></data><key>MaxKernel</key><string>27.99.99</string><key>MinKernel</key><string>27.0.0</string><key>Replace</key><data>$repl</data><key>ReplaceMask</key><data></data><key>Skip</key><integer>0</integer></dict>" "$C" ||
+                die "couldn't add the IOKit root patch"
+            n=$((n + 1))
+        done
+    fi
     # Start 27 with no picker. This config names itself WSM27: 26's boot entry is hidden for it
     # alone (activate), so 27 is the first entry and boots by itself, while 26's own config
     # (opencore-recovery.qcow2, kept by WSM for Recovery) still sees and starts 26.
@@ -303,7 +369,7 @@ status)
         exit 0
     }
     rc=$(cat "$S/$STEP.exit")
-    [ "$rc" = 0 ] && say "OK $STEP" || say "FAIL $STEP exit $rc: $(grep -v PROGRESS "$S/$STEP.log" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+    [ "$rc" = 0 ] && say "OK $STEP" || say "FAIL $STEP exit $rc: $(grep -v PROGRESS "$S/$STEP.log" | tail -3 | tr '\n' ' ' | cut -c1-460)"
     ;;
 log) cat "$S/$ARG.log" 2>/dev/null ;;
 *) sed -n 2,26p "$0"; exit 2 ;;

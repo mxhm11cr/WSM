@@ -1,0 +1,200 @@
+0|Sistemske aplikacije
+1|Zatvori sistemske aplikacije
+2|Postavke sustava
+3|Disk uslužni program
+4|Konzola
+5|4 aplikacije
+6|Zadana lokacija
+7|Pokretanje macOS instalacije
+8|Priprema diska
+9|Kopiranje instalacije
+10|Ovo traje nekoliko minuta
+11|Računalo za to vrijeme možete normalno koristiti
+12|Mac aplikacije
+13|Provjera runtimea…
+14|Instaliraj aplikaciju
+15|Postavke
+16|Instalirane aplikacije
+17|Dodajte svoju prvu Mac aplikaciju
+18|Ispustite
+19| ili 
+20| ovdje ili dvaput kliknite datoteku u File Exploreru. Aplikacija se pojavi na radnoj površini i u izborniku Start i otvara se u vlastitom prozoru.
+21|Odaberite datoteku
+22|Ispustite za instalaciju
+23|Zatvori postavke
+24|Runtime
+25|Uspavaj
+26|Isključi
+27|Probudi
+28|Pokreni s Windowsom
+29|Automatski pokreni WSM i runtime kad se prijavite.
+30|Isključeno
+31|Uključeno
+32|Način rada
+33|Puna kompatibilnost pokreće sve macOS frameworke. Lagani način dolazi kasnije.
+34|Puni
+35|Lagani
+36|Još nije dostupno
+37|Pohrana
+38|Oslobodi prostor
+39|Vraća neiskorišteni prostor iz macOS-a Windowsu. Pokreće se kad sljedeći put nijedna Mac aplikacija nije otvorena.
+40|Memorija
+41|macOS račun
+42|Lozinka runtimea
+43|Koristite ovu lozinku kad Mac aplikacija zatraži autorizaciju. Runtime mora biti pokrenut da biste je promijenili.
+44|Skriveno
+45|Trenutna lozinka runtimea
+46|Prikaži
+47|Promijeni
+48|Nova lozinka
+49|Potvrdite novu lozinku
+50|Koristite 8–128 standardnih znakova.
+51|Spremi lozinku
+52|Apple USB uređaji
+53|iPhone i iPad (eksperimentalno)
+54|Možda će trebati kompatibilan WinUSB upravljački program. Povezani uređaji možda neće biti dostupni Windowsu.
+55|Osvježi
+56|Datoteke
+57|Dijeljena mapa
+58|Datoteke ovdje dostupne su vašim Mac aplikacijama.
+59|Otvori
+60|Rješavanje problema
+61|Dijagnostičko izvješće
+62|Prikuplja zapise bez vašeg korisničkog imena i putanja datoteka.
+63|Spremi
+64|Popravi runtime
+65|Ponovno instalira macOS runtime. Datoteke u dijeljenoj mapi ostaju.
+66|Popravi
+67|Deinstaliraj
+68|Dodaj aplikaciju
+69|ili ispustite datoteku
+70|Ugrađeno u macOS · Dodaj
+71|Spremno
+72|Buđenje…
+73|Odlazak u stanje mirovanja…
+74|Odmara · aplikacije se otvaraju za nekoliko sekundi
+75|Spava · otvaranje aplikacije ga budi
+76|Runtime se neočekivano zaustavio.
+77|Ponovno pokreni
+78|macOS runtime još nije instaliran.
+79|Postavi sada
+80|spremite dijagnostičko izvješće u Postavkama
+81|Preuzimanje macOS-a…
+82|Instalacija runtimea · 
+83| otvoreno
+84|Otvaranje…
+85|Samo Apple silicon
+86|Ugrađeno u macOS
+87|Nije moguće dodati 
+88|Nije moguće instalirati 
+89|Druga aplikacija se dodaje. Trenutak.
+90|Priprema
+91|Instaliranje…
+92|Pozadinska usluga WSM-a ne odgovara. Zatvorite i ponovno otvorite WSM.
+93|Postavljanje WSM-a
+94|Nekoliko minuta sada, a zatim se Mac aplikacije jednostavno otvaraju.
+95|Koraci postavljanja
+96|Dobrodošli
+97|Pregled
+98|Instalacija
+99|macOS radi u pozadini. Vidite samo svoje aplikacije.
+100|Mac aplikacije, kao kod kuće na Windowsu
+101|WSM tiho dodaje macOS runtime ovom računalu. Instalirajte Mac aplikaciju jednom i otvara se kao bilo koja Windows aplikacija.
+102|Vlastiti prozor
+103|Svaka aplikacija na vašoj radnoj površini, nikad Mac zaslon.
+104|Start i programska traka
+105|Ikone na radnoj površini, stavke u izborniku Start, prikvačivanje na programsku traku.
+106|Odmara kad miruje
+107|Spava kad završite, budi se za nekoliko sekundi.
+108|Započni
+109|Odaberite runtime
+110|To možete kasnije promijeniti u Postavkama.
+111|Puna kompatibilnost
+112|Preporučeno
+113|Svi macOS frameworki i usluge. Pokreće najširi raspon aplikacija. Koristi oko 5 GB memorije dok su Mac aplikacije otvorene.
+114|Lagani
+115|Kasnije
+116|Pokreće se brže i koristi manje memorije, za aplikacije kojima treba manje macOS-a.
+117|Nastavi
+118|Natrag
+119|Spremni kad i vi
+120|Sve potrebno već je na ovom računalu, pa se ništa neće preuzimati.
+121|Runtime se preuzima izravno s Appleovih poslužitelja.
+122|Preuzimanje
+123|Ništa
+124|Potreban prostor
+125|Oko 
+126| na 
+127|Slobodan prostor
+128|Traje oko 
+129| minuta. Nastavite koristiti računalo; neka bude priključeno na napajanje i budno.
+130|Odabirom Instaliraj prihvaćate Appleov
+131|Ugovor o licenci za softver macOS
+132|WSM preuzima macOS izravno od Applea i nikad ga ne distribuira dalje.
+133|Windows Hypervisor Platform nije dostupan. Uključite ga u Windows značajkama i ponovno pokrenite Windows. Ako i dalje ne radi, provjerite virtualizaciju u BIOS-u/UEFI-ju i može li se pokrenuti Windows hipervizor.
+134|Provjeri ponovno
+135|Instalacija macOS runtimea
+136|Možete zatvoriti ovaj prozor. Instalacija se nastavlja u pozadini.
+137|Preuzimanje macOS-a od Applea
+138|Pokretanje
+139|Priprema ovog računala
+140|Dohvaćanje macOS-a
+141|Instaliranje macOS-a
+142|Prvo pokretanje
+143|Završni detalji
+144|Radim
+145|Sve je spremno
+146|macOS runtime je spreman. Otvorite bilo koju .dmg, .pkg ili .zip datoteku ili je ispustite na WSM i instalirat će se s ikonom na radnoj površini.
+147|Otvori WSM
+148|Pokušaj ponovno
+149|Spremi dijagnostičko izvješće
+150|Postavljanje je zaustavljeno.
+151|Izvješće spremljeno u 
+152|Nije moguće spremiti izvješće.
+153|macOS nije moguće pripremiti. Spremite dijagnostičko izvješće da vidite što je pošlo po zlu, a zatim pokušajte ponovno.
+154|Sakrij
+155|Lozinka nije dostupna.
+156|Lozinka je ažurirana.
+157|Lozinku nije moguće promijeniti.
+158|Ispustite datoteke na prozor WSM-a da biste ih instalirali.
+159|Nije moguće instalirati aplikaciju.
+160|Nije pronađen nijedan Apple USB uređaj.
+161|Odspoji
+162|Spoji
+163|Nije moguće promijeniti USB vezu.
+164|Nije moguće dohvatiti popis USB uređaja.
+165|Otvorite WSM Manager da vidite lozinku runtimea.
+166|Lozinke se ne podudaraju.
+167|Otvorite WSM Manager da promijenite lozinku.
+168|Mijenjanje lozinke…
+169|Nije moguće isključiti runtime.
+170|Nije moguće pročitati postavke pokretanja.
+171|Nije moguće promijeniti postavke pokretanja.
+172|Traženje Apple USB uređaja…
+173|USB podrška nije dostupna.
+174|Nije moguće zakazati. Pokušajte ponovno.
+175|WSM će osloboditi prostor kad sljedeći put nijedna Mac aplikacija nije otvorena nekoliko minuta.
+176|Mac aplikacije su na tvrdom disku (
+177|), pa će se sporo pokretati. Na SSD-u se pokreću za nekoliko sekundi.
+178| je dodana u vaše aplikacije.
+179| je instalirana i otvara se.
+180|Deinstalirano: 
+181|Dodaj 
+182| u svoje aplikacije
+183| nije moguće otvoriti.
+184|Spremno · 
+185|Instaliraj aplikaciju
+186|Jezik
+d0|Pohrana runtimea: $1
+d1|Dodaj $1 u svoje aplikacije
+d2|$1 nije moguće otvoriti.
+d3|Nije moguće dodati $1.
+d4|Nije moguće instalirati $1.
+d5|Deinstalirano: $1.
+d6|$1 je dodana u vaše aplikacije.
+d7|$1 je instalirana i otvara se.
+d8|Spremno · otvoreno: $1
+d9|Instalacija runtimea · $1%
+d10|Oko $1
+d11|Izvješće spremljeno u $1
+d12|Aplikacija: $1

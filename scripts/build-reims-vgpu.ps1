@@ -2,6 +2,9 @@
 # using the portable MSYS2 CLANG64 toolchain in <WSM root>\toolchains\msys64.
 # Uses --profile minimal for Rust to avoid extracting 55,000+ rust-docs HTML files on HDD.
 # The WSM root is this script's parent folder, or $env:WSM_ROOT when set (#189).
+# <WSM root>\upstream\reims-vgpu holds reims-vgpu 26fbaaa67 with WSM's patches (branch `wsm`,
+# packaging\patches\QEMU-SOURCES.txt), and <WSM root>\upstream\metal2vulkan-wsm the metal2vulkan
+# its Cargo [patch] points at.
 
 $ErrorActionPreference = 'Stop'
 $WsmRoot = if ($env:WSM_ROOT) { $env:WSM_ROOT } else { (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
@@ -19,6 +22,10 @@ $WsmMsys = '/' + $WsmRoot.Substring(0, 1).ToLower() + ($WsmRoot.Substring(2) -re
 $env:MSYSTEM = "CLANG64"
 $env:CHERE_INVOKING = "1"
 $env:REIMS_INSTALL_SKIP_HOST_CHECKS = "1"
+# install-ctl.sh of reims-vgpu 26fbaaa67 and later reads both, and stops when either is unset
+# (a shell started without the user's environment).
+if (-not $env:COMSPEC) { $env:COMSPEC = "$env:SystemRoot\system32\cmd.exe" }
+if (-not $env:USERPROFILE) { $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile') }
 
 # Verify whether rustc actually works; if not, install minimal Rust toolchain cleanly
 $rustcOk = $false

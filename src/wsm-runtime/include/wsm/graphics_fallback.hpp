@@ -7,24 +7,29 @@
 //     integrated GPUs with 512 MB of dedicated memory and some Radeon cards (#147 #169 #184 #172).
 //     Every app window stays black until QEMU restarts, and nothing makes the device again.
 //   - below the floor (rt-refused-no-device): the GPU lacks Vulkan features the runtime needs
-//     (Intel Iris Xe: shaderInt64, #193). QEMU exits at start, so setup stops at 42 %.
+//     (Intel Iris Xe: shaderInt64, #193), or the translator refuses its device description
+//     (GeForce GTX 1070, rt-refused-translation, #246). QEMU exits at start, so setup stops at 42 %.
+//   - driver crash: the GPU driver itself faults on a graphics thread (Intel UHD 630's
+//     igvk64.dll, #250) and QEMU ends a few minutes after every start.
 // VMware SVGA draws without the GPU: slower, but every app shows. WSM switches to it by itself
 // after a refusal at start or a second device loss, and Settings > Graphics switches back.
 // A macOS 27 runtime is never switched: it only draws with the GPU (its OpenCore image is
 // WSM's own, and reims-ctl would make a new one for the other graphics).
 #include <algorithm>
 #include <cstdint>
+#include <sstream>
 #include <string>
 
 namespace wsm::runtime {
 
-enum class GpuFault { None, DeviceLost, BelowFloor, NoVulkan };
+enum class GpuFault { None, DeviceLost, BelowFloor, NoVulkan, DriverCrash };
 
 inline const char* gpu_fault_name(GpuFault f) {
     switch (f) {
         case GpuFault::DeviceLost: return "device-lost";
         case GpuFault::BelowFloor: return "below-floor";
         case GpuFault::NoVulkan: return "no-vulkan";
+        case GpuFault::DriverCrash: return "driver-crash";
         default: return "none";
     }
 }
@@ -36,11 +41,23 @@ inline GpuFault gpu_fault_in_log(const std::string& log) {
         return p == std::string::npos ? -1 : static_cast<long long>(p);
     };
     const long long lost = std::max(last("(rt-device-lost)"), last("rt's device is lost"));
-    const long long floor = std::max(last("rt-refused-no-device"), last("below the runtime's floor"));
+    const long long floor = std::max({last("rt-refused-no-device"), last("below the runtime's floor"),
+                                      last("MTLCreateSystemDefaultDevice: metal2vulkan-runtime refused it")});
     const long long novk = std::max(last("Unable to find a Vulkan driver"), last("vkCreateInstance failed"));
-    const long long best = std::max(lost, std::max(floor, novk));
+    // reims-vgpu reports a fault that ends QEMU on one line: "exception 0xc0000005 at igvk64.dll+...
+    // ...; the process ends unless a handler takes it".
+    long long crash = -1;
+    const std::string mark = "reims-vgpu: exception 0x";
+    for (size_t p = log.rfind(mark); p != std::string::npos; p = p ? log.rfind(mark, p - 1) : std::string::npos) {
+        const auto eol = log.find('\n', p);
+        const auto line = log.substr(p, eol == std::string::npos ? std::string::npos : eol - p);
+        if (line.find("the process ends") != std::string::npos) { crash = static_cast<long long>(p); break; }
+        if (p == 0) break;
+    }
+    const long long best = std::max({lost, floor, novk, crash});
     if (best < 0) return GpuFault::None;
     if (best == lost) return GpuFault::DeviceLost;
+    if (best == crash) return GpuFault::DriverCrash;
     if (best == floor) return GpuFault::BelowFloor;
     return GpuFault::NoVulkan;
 }
@@ -86,13 +103,43 @@ inline bool toml_logs_enabled(const std::string& toml) {
 }
 
 // What to do after a fault. `losses` counts device losses since GPU graphics were last chosen.
-enum class GpuAction { Nothing, RestartOnGpu, UseCompatible, TellUser };
+// StopMacos: shut macOS down cleanly. Left running on a lost device, the GPU library's host
+// memory grew to ~43 GB overnight until Windows ended QEMU mid-write, and the macOS disk was
+// damaged beyond repair, twice (#225; Windows then paged all that memory to the SSD, #234).
+enum class GpuAction { Nothing, RestartOnGpu, UseCompatible, TellUser, StopMacos };
 inline GpuAction gpu_action(GpuFault f, int losses, bool macos27) {
     if (f == GpuFault::None) return GpuAction::Nothing;
-    if (macos27) return f == GpuFault::DeviceLost && losses <= 1 ? GpuAction::RestartOnGpu : GpuAction::TellUser;
-    if (f == GpuFault::DeviceLost) return losses <= 1 ? GpuAction::RestartOnGpu : GpuAction::UseCompatible;
+    // macOS 27 has no compatible graphics: a few restarts on the GPU, then stop it.
+    if (macos27) {
+        if (f != GpuFault::DeviceLost && f != GpuFault::DriverCrash) return GpuAction::TellUser;
+        return losses <= 3 ? GpuAction::RestartOnGpu : GpuAction::StopMacos;
+    }
+    if (f == GpuFault::DeviceLost || f == GpuFault::DriverCrash) return losses <= 1 ? GpuAction::RestartOnGpu : GpuAction::UseCompatible;
     if (f == GpuFault::BelowFloor) return GpuAction::UseCompatible;
     return GpuAction::TellUser;   // no Vulkan at all: a driver to install, which the start error says
+}
+
+// runtime\config\gpu-lost: "losses time pid". QEMU's log keeps a loss until QEMU restarts, so a
+// loss already counted for the same QEMU process isn't a new one.
+struct GpuLosses { int losses = 0; long long time = 0; uint32_t pid = 0; bool counted = false; };
+inline GpuLosses count_gpu_loss(const std::string& saved, long long now_s, uint32_t pid) {
+    GpuLosses l;
+    std::istringstream in(saved);
+    in >> l.losses >> l.time >> l.pid;
+    if (pid && l.pid == pid && l.losses > 0) return l;
+    if (now_s - l.time > 24 * 3600) l.losses = 0;
+    return {l.losses + 1, now_s, pid, true};
+}
+inline std::string gpu_losses_text(const GpuLosses& l) {
+    return std::to_string(l.losses) + " " + std::to_string(l.time) + " " + std::to_string(l.pid) + "\n";
+}
+
+// QEMU's own memory (not macOS's RAM, which is mapped apart: ~2.7 GB is normal with GPU
+// acceleration) past which it is leaking and macOS is shut down before Windows runs out and ends
+// QEMU mid-write (#225): the larger of 8 GB and 45% of the PC's memory.
+inline bool qemu_memory_runaway(uint64_t private_mb, uint64_t host_physical_mb) {
+    const uint64_t limit = std::max<uint64_t>(8192, host_physical_mb * 45 / 100);
+    return private_mb > limit;
 }
 
 // A hint for the GPU that lost its device: AMD and Intel integrated GPUs with little memory of

@@ -1,0 +1,200 @@
+0|System-Apps
+1|System-Apps schließen
+2|Systemeinstellungen
+3|Festplattendienstprogramm
+4|Konsole
+5|4 Apps
+6|Standardort
+7|macOS-Installationsprogramm wird gestartet
+8|Datenträger wird vorbereitet
+9|Installationsprogramm wird kopiert
+10|Das dauert einige Minuten
+11|Sie können Ihren PC währenddessen normal verwenden
+12|Mac-Apps
+13|Laufzeitumgebung wird geprüft…
+14|App installieren
+15|Einstellungen
+16|Installierte Apps
+17|Ihre erste Mac-App hinzufügen
+18|Legen Sie eine
+19| oder 
+20| hier ab oder doppelklicken Sie im Datei-Explorer darauf. Sie erscheint auf dem Desktop und im Startmenü und öffnet sich in einem eigenen Fenster.
+21|Datei auswählen
+22|Zum Installieren ablegen
+23|Einstellungen schließen
+24|Laufzeitumgebung
+25|Ruhezustand
+26|Herunterfahren
+27|Aufwecken
+28|Mit Windows starten
+29|WSM und die Laufzeitumgebung bei der Anmeldung automatisch starten.
+30|Aus
+31|Ein
+32|Modus
+33|Volle Kompatibilität führt alle macOS-Frameworks aus. Ein leichter Modus folgt später.
+34|Voll
+35|Leicht
+36|Noch nicht verfügbar
+37|Speicher
+38|Speicherplatz freigeben
+39|Gibt ungenutzten Speicherplatz in macOS an Windows zurück. Läuft, sobald keine Mac-App geöffnet ist.
+40|Arbeitsspeicher
+41|macOS-Konto
+42|Passwort der Laufzeitumgebung
+43|Verwenden Sie dieses Passwort, wenn eine Mac-App nach einer Berechtigung fragt. Zum Ändern muss die Laufzeitumgebung laufen.
+44|Verborgen
+45|Aktuelles Passwort der Laufzeitumgebung
+46|Anzeigen
+47|Ändern
+48|Neues Passwort
+49|Neues Passwort bestätigen
+50|Verwenden Sie 8–128 normale druckbare Zeichen.
+51|Passwort speichern
+52|Apple-USB-Geräte
+53|iPhone und iPad (experimentell)
+54|Möglicherweise ist ein kompatibler WinUSB-Treiber nötig. Verbundene Geräte sind für Windows dann eventuell nicht verfügbar.
+55|Aktualisieren
+56|Dateien
+57|Freigegebener Ordner
+58|Dateien hier stehen Ihren Mac-Apps zur Verfügung.
+59|Öffnen
+60|Fehlerbehebung
+61|Diagnosebericht
+62|Sammelt Protokolle ohne Ihren Benutzernamen und Dateipfade.
+63|Speichern
+64|Laufzeitumgebung reparieren
+65|Installiert die macOS-Laufzeitumgebung neu. Dateien im freigegebenen Ordner bleiben erhalten.
+66|Reparieren
+67|Deinstallieren
+68|App hinzufügen
+69|oder Datei ablegen
+70|In macOS enthalten · Hinzufügen
+71|Bereit
+72|Wird aufgeweckt…
+73|Wechselt in den Ruhezustand…
+74|Pausiert · Apps öffnen sich in wenigen Sekunden
+75|Im Ruhezustand · eine App zu öffnen weckt sie auf
+76|Die Laufzeitumgebung wurde unerwartet beendet.
+77|Neu starten
+78|Die macOS-Laufzeitumgebung ist noch nicht installiert.
+79|Jetzt einrichten
+80|Diagnosebericht in den Einstellungen speichern
+81|macOS wird heruntergeladen…
+82|Laufzeitumgebung wird installiert · 
+83| geöffnet
+84|Wird geöffnet…
+85|Nur Apple Silicon
+86|In macOS enthalten
+87|Konnte nicht hinzugefügt werden: 
+88|Konnte nicht installiert werden: 
+89|Eine andere App wird gerade hinzugefügt. Einen Moment.
+90|Wird vorbereitet
+91|Wird installiert…
+92|Der Hintergrunddienst von WSM antwortet nicht. Schließen Sie WSM und öffnen Sie es erneut.
+93|WSM einrichten
+94|Jetzt ein paar Minuten, danach öffnen sich Mac-Apps einfach.
+95|Einrichtungsschritte
+96|Willkommen
+97|Überprüfen
+98|Installieren
+99|macOS läuft im Hintergrund. Sie sehen nur Ihre Apps.
+100|Mac-Apps, zu Hause unter Windows
+101|WSM fügt diesem PC unauffällig eine macOS-Laufzeitumgebung hinzu. Installieren Sie eine Mac-App einmal, und sie öffnet sich wie jede Windows-App.
+102|Ein eigenes Fenster
+103|Jede App auf Ihrem Desktop, nie ein Mac-Bildschirm.
+104|Start und Taskleiste
+105|Desktopsymbole, Starteinträge, an die Taskleiste anheften.
+106|Ruht bei Inaktivität
+107|Schläft, wenn Sie fertig sind, und wacht in Sekunden auf.
+108|Los geht's
+109|Laufzeitumgebung wählen
+110|Sie können das später in den Einstellungen ändern.
+111|Volle Kompatibilität
+112|Empfohlen
+113|Alle macOS-Frameworks und -Dienste. Führt die meisten Apps aus. Belegt etwa 5 GB Arbeitsspeicher, solange Mac-Apps geöffnet sind.
+114|Leicht
+115|Später
+116|Startet schneller und braucht weniger Arbeitsspeicher, für Apps, die weniger von macOS benötigen.
+117|Weiter
+118|Zurück
+119|Bereit, wenn Sie es sind
+120|Alles Nötige ist bereits auf diesem PC, es wird also nichts heruntergeladen.
+121|Die Laufzeitumgebung wird direkt von Apple heruntergeladen.
+122|Download
+123|Nichts
+124|Benötigter Speicherplatz
+125|Etwa 
+126| auf 
+127|Freier Speicherplatz
+128|Dauert etwa 
+129| Minuten. Nutzen Sie Ihren PC weiter; lassen Sie ihn am Strom und wach.
+130|Mit Installieren stimmen Sie Apples
+131|macOS-Softwarelizenzvertrag zu
+132|WSM lädt macOS direkt von Apple herunter und verbreitet es nie weiter.
+133|Windows Hypervisor Platform ist nicht verfügbar. Aktivieren Sie sie unter Windows-Features und starten Sie Windows neu. Funktioniert es dann immer noch nicht, prüfen Sie die Virtualisierung im BIOS/UEFI und ob der Windows-Hypervisor starten kann.
+134|Erneut prüfen
+135|macOS-Laufzeitumgebung wird installiert
+136|Sie können dieses Fenster schließen. Die Installation läuft im Hintergrund weiter.
+137|macOS wird von Apple heruntergeladen
+138|Start
+139|Dieser PC wird vorbereitet
+140|macOS wird geladen
+141|macOS wird installiert
+142|Erster Start
+143|Letzte Schritte
+144|In Arbeit
+145|Alles bereit
+146|Die macOS-Laufzeitumgebung ist bereit. Öffnen Sie eine .dmg-, .pkg- oder .zip-Datei oder legen Sie sie auf WSM ab, und sie wird mit einem Desktopsymbol installiert.
+147|WSM öffnen
+148|Erneut versuchen
+149|Diagnosebericht speichern
+150|Einrichtung angehalten.
+151|Bericht gespeichert unter 
+152|Der Bericht konnte nicht gespeichert werden.
+153|macOS konnte nicht vorbereitet werden. Speichern Sie einen Diagnosebericht, um den Fehler zu prüfen, und versuchen Sie es erneut.
+154|Verbergen
+155|Passwort nicht verfügbar.
+156|Passwort aktualisiert.
+157|Das Passwort konnte nicht geändert werden.
+158|Legen Sie Dateien auf dem WSM-Fenster ab, um sie zu installieren.
+159|Die App konnte nicht installiert werden.
+160|Keine Apple-USB-Geräte gefunden.
+161|Trennen
+162|Verbinden
+163|USB-Verbindung konnte nicht geändert werden.
+164|USB-Geräte konnten nicht aufgelistet werden.
+165|Öffnen Sie WSM Manager, um das Passwort der Laufzeitumgebung zu sehen.
+166|Die Passwörter stimmen nicht überein.
+167|Öffnen Sie WSM Manager, um das Passwort zu ändern.
+168|Passwort wird geändert…
+169|Die Laufzeitumgebung konnte nicht heruntergefahren werden.
+170|Starteinstellungen konnten nicht gelesen werden.
+171|Starteinstellungen konnten nicht geändert werden.
+172|Suche nach Apple-USB-Geräten…
+173|USB-Unterstützung ist nicht verfügbar.
+174|Konnte nicht geplant werden. Versuchen Sie es erneut.
+175|WSM gibt Speicherplatz frei, sobald einige Minuten lang keine Mac-App geöffnet ist.
+176|Mac-Apps liegen auf einer Festplatte (
+177|), daher starten sie langsam. Auf einer SSD starten sie in Sekunden.
+178| wurde zu Ihren Apps hinzugefügt.
+179| ist installiert und wird geöffnet.
+180|Deinstalliert: 
+181|
+182| zu Ihren Apps hinzufügen
+183| konnte nicht geöffnet werden.
+184|Bereit · 
+185|App installieren
+186|Sprache
+d0|Speicherort der Laufzeitumgebung: $1
+d1|$1 zu Ihren Apps hinzufügen
+d2|$1 konnte nicht geöffnet werden.
+d3|$1 konnte nicht hinzugefügt werden.
+d4|$1 konnte nicht installiert werden.
+d5|$1 deinstalliert.
+d6|$1 wurde zu Ihren Apps hinzugefügt.
+d7|$1 ist installiert und wird geöffnet.
+d8|Bereit · $1 geöffnet
+d9|Laufzeitumgebung wird installiert · $1%
+d10|Etwa $1
+d11|Bericht gespeichert unter $1
+d12|$1 Apps

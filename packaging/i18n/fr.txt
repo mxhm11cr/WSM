@@ -1,0 +1,200 @@
+0|Apps système
+1|Fermer les apps système
+2|Réglages Système
+3|Utilitaire de disque
+4|Console
+5|4 apps
+6|Emplacement par défaut
+7|Démarrage du programme d'installation de macOS
+8|Préparation du disque
+9|Copie du programme d'installation
+10|Cela prend quelques minutes
+11|Vous pouvez utiliser votre PC normalement pendant ce temps
+12|Apps Mac
+13|Vérification de l'environnement…
+14|Installer une app
+15|Réglages
+16|Apps installées
+17|Ajoutez votre première app Mac
+18|Déposez un fichier
+19| ou 
+20| ici, ou double-cliquez dessus dans l'Explorateur de fichiers. L'app apparaît sur votre Bureau et dans Démarrer, et s'ouvre dans sa propre fenêtre.
+21|Choisir un fichier
+22|Déposer pour installer
+23|Fermer les réglages
+24|Environnement
+25|Veille
+26|Éteindre
+27|Réveiller
+28|Démarrer avec Windows
+29|Démarrer WSM et son environnement automatiquement à l'ouverture de session.
+30|Désactivé
+31|Activé
+32|Mode
+33|La compatibilité complète exécute tous les frameworks de macOS. Le mode léger arrivera plus tard.
+34|Complet
+35|Léger
+36|Pas encore disponible
+37|Stockage
+38|Libérer de l'espace
+39|Rend à Windows l'espace inutilisé dans macOS. S'exécute la prochaine fois qu'aucune app Mac n'est ouverte.
+40|Mémoire
+41|Compte macOS
+42|Mot de passe de l'environnement
+43|Utilisez ce mot de passe lorsqu'une app Mac demande une autorisation. L'environnement doit être en marche pour le modifier.
+44|Masqué
+45|Mot de passe actuel de l'environnement
+46|Afficher
+47|Modifier
+48|Nouveau mot de passe
+49|Confirmer le nouveau mot de passe
+50|Utilisez 8 à 128 caractères imprimables standard.
+51|Enregistrer le mot de passe
+52|Appareils USB Apple
+53|iPhone et iPad (expérimental)
+54|Un pilote WinUSB compatible peut être nécessaire. Les appareils connectés peuvent ne plus être disponibles pour Windows.
+55|Actualiser
+56|Fichiers
+57|Dossier partagé
+58|Les fichiers placés ici sont accessibles à vos apps Mac.
+59|Ouvrir
+60|Dépannage
+61|Rapport de diagnostic
+62|Collecte les journaux sans votre nom d'utilisateur ni vos chemins de fichiers.
+63|Enregistrer
+64|Réparer l'environnement
+65|Réinstalle l'environnement macOS. Les fichiers du dossier partagé sont conservés.
+66|Réparer
+67|Désinstaller
+68|Ajouter une app
+69|ou déposez un fichier
+70|Intégrée à macOS · Ajouter
+71|Prêt
+72|Réveil…
+73|Mise en veille…
+74|Au repos · les apps s'ouvrent en quelques secondes
+75|En veille · ouvrir une app le réveille
+76|L'environnement s'est arrêté de façon inattendue.
+77|Redémarrer
+78|L'environnement macOS n'est pas encore installé.
+79|Configurer maintenant
+80|enregistrez un rapport de diagnostic dans Réglages
+81|Téléchargement de macOS…
+82|Installation de l'environnement · 
+83| ouvertes
+84|Ouverture…
+85|Apple silicon uniquement
+86|Intégrée à macOS
+87|Impossible d'ajouter 
+88|Impossible d'installer 
+89|Une autre app est en cours d'ajout. Un instant.
+90|Préparation
+91|Installation…
+92|Le service d'arrière-plan de WSM ne répond pas. Fermez et rouvrez WSM.
+93|Configurer WSM
+94|Quelques minutes maintenant, puis les apps Mac s'ouvrent simplement.
+95|Étapes de configuration
+96|Bienvenue
+97|Vérifier
+98|Installer
+99|macOS tourne en coulisses. Vous ne voyez que vos apps.
+100|Les apps Mac, chez elles sur Windows
+101|WSM ajoute discrètement un environnement macOS à ce PC. Installez une app Mac une fois et elle s'ouvre comme n'importe quelle app Windows.
+102|Sa propre fenêtre
+103|Chaque app sur votre bureau, jamais un écran de Mac.
+104|Démarrer et barre des tâches
+105|Icônes du Bureau, entrées de Démarrer, épinglage à la barre des tâches.
+106|Se repose en cas d'inactivité
+107|Se met en veille quand vous avez fini, se réveille en quelques secondes.
+108|Commencer
+109|Choisissez un environnement
+110|Vous pourrez le modifier plus tard dans Réglages.
+111|Compatibilité complète
+112|Recommandé
+113|Tous les frameworks et services de macOS. Exécute le plus large éventail d'apps. Utilise environ 5 Go de mémoire tant que des apps Mac sont ouvertes.
+114|Léger
+115|Plus tard
+116|Démarre plus vite et utilise moins de mémoire, pour les apps qui ont besoin de moins de macOS.
+117|Continuer
+118|Retour
+119|Prêt quand vous l'êtes
+120|Tout le nécessaire est déjà sur ce PC : rien ne sera téléchargé.
+121|L'environnement est téléchargé directement depuis Apple.
+122|Téléchargement
+123|Rien
+124|Espace nécessaire
+125|Environ 
+126| sur 
+127|Espace libre
+128|Prend environ 
+129| minutes. Continuez à utiliser votre PC ; gardez-le branché et éveillé.
+130|En sélectionnant Installer, vous acceptez le
+131|contrat de licence du logiciel macOS d'Apple
+132|WSM télécharge macOS directement depuis Apple et ne le redistribue jamais.
+133|Windows Hypervisor Platform n'est pas disponible. Activez-la dans Fonctionnalités de Windows puis redémarrez Windows. Si cela ne fonctionne toujours pas, vérifiez la virtualisation dans le BIOS/UEFI et que l'hyperviseur Windows peut démarrer.
+134|Vérifier à nouveau
+135|Installation de l'environnement macOS
+136|Vous pouvez fermer cette fenêtre. L'installation se poursuit en arrière-plan.
+137|Téléchargement de macOS depuis Apple
+138|Démarrage
+139|Préparation de ce PC
+140|Récupération de macOS
+141|Installation de macOS
+142|Premier démarrage
+143|Touches finales
+144|En cours
+145|Tout est prêt
+146|L'environnement macOS est prêt. Ouvrez un .dmg, .pkg ou .zip, ou déposez-le sur WSM, et il s'installe avec une icône sur votre Bureau.
+147|Ouvrir WSM
+148|Réessayer
+149|Enregistrer le rapport de diagnostic
+150|La configuration s'est arrêtée.
+151|Rapport enregistré dans 
+152|Impossible d'enregistrer le rapport.
+153|macOS n'a pas pu être préparé. Enregistrez un rapport de diagnostic pour voir ce qui n'a pas fonctionné, puis réessayez.
+154|Masquer
+155|Mot de passe indisponible.
+156|Mot de passe mis à jour.
+157|Impossible de modifier le mot de passe.
+158|Déposez des fichiers sur la fenêtre de WSM pour les installer.
+159|Impossible d'installer l'app.
+160|Aucun appareil USB Apple trouvé.
+161|Déconnecter
+162|Connecter
+163|Impossible de modifier la connexion USB.
+164|Impossible de lister les appareils USB.
+165|Ouvrez WSM Manager pour voir le mot de passe de l'environnement.
+166|Les mots de passe ne correspondent pas.
+167|Ouvrez WSM Manager pour modifier le mot de passe.
+168|Modification du mot de passe…
+169|Impossible d'éteindre l'environnement.
+170|Impossible de lire les réglages de démarrage.
+171|Impossible de modifier les réglages de démarrage.
+172|Recherche d'appareils USB Apple…
+173|La prise en charge USB n'est pas disponible.
+174|Impossible de planifier cela. Réessayez.
+175|WSM libérera de l'espace la prochaine fois qu'aucune app Mac n'est ouverte pendant quelques minutes.
+176|Les apps Mac sont sur un disque dur (
+177|) : elles démarreront lentement. Sur un SSD, elles démarrent en quelques secondes.
+178| a été ajoutée à vos apps.
+179| est installée et s'ouvre.
+180|Désinstallée : 
+181|Ajouter 
+182| à vos apps
+183| n'a pas pu s'ouvrir.
+184|Prêt · 
+185|Installer l'app
+186|Langue
+d0|Stockage de l'environnement : $1
+d1|Ajouter $1 à vos apps
+d2|$1 n'a pas pu s'ouvrir.
+d3|Impossible d'ajouter $1.
+d4|Impossible d'installer $1.
+d5|$1 désinstallée.
+d6|$1 a été ajoutée à vos apps.
+d7|$1 est installée et s'ouvre.
+d8|Prêt · $1 ouvertes
+d9|Installation de l'environnement · $1%
+d10|Environ $1
+d11|Rapport enregistré dans $1
+d12|$1 apps

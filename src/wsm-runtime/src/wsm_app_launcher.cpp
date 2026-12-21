@@ -13,6 +13,8 @@
 #include <shellapi.h>
 #include <commctrl.h>
 
+#include "wsm/service_port.hpp"
+
 #include <filesystem>
 #include <string>
 
@@ -37,20 +39,26 @@ SOCKET connect_wsmd() {
 }
 
 bool ensure_service() {
-    SOCKET s = connect_wsmd();
-    if (s != INVALID_SOCKET) { closesocket(s); return true; }
+    if (wsm::runtime::service_listening()) return true;
     std::wstring path = exe_dir() + L"\\wsmd.exe";
     STARTUPINFOW si{}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(path.c_str(), nullptr, nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS,
                         nullptr, exe_dir().c_str(), &si, &pi)) return false;
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    for (int i = 0; i < 100; ++i) {
-        Sleep(100);
-        s = connect_wsmd();
-        if (s != INVALID_SOCKET) { closesocket(s); return true; }
+    CloseHandle(pi.hThread);
+    bool up = false, exited = false;
+    for (int i = 0; i < 100 && !up && !exited; ++i) {
+        exited = WaitForSingleObject(pi.hProcess, 100) == WAIT_OBJECT_0;
+        up = wsm::runtime::service_listening();
     }
-    return false;
+    CloseHandle(pi.hProcess);
+    return up;
+}
+
+// Why the service isn't there: another program on its port (#258), else `fallback`.
+std::wstring service_error(const wchar_t* fallback) {
+    const std::wstring conflict = wsm::runtime::port_conflict_message();
+    return conflict.empty() ? fallback : conflict;
 }
 
 std::string post(const std::string& path, const std::string& body) {
@@ -186,7 +194,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (std::wstring(argv[1]) == L"--install" || std::wstring(argv[1]) == L"open") {
         if (argc < 3) return 2;
         WSADATA w{}; WSAStartup(MAKEWORD(2, 2), &w);
-        if (!ensure_service()) { error_box(L"WSM's service couldn't start."); return 1; }
+        if (!ensure_service()) { error_box(service_error(L"WSM's service couldn't start.")); return 1; }
         AllowSetForegroundWindow(ASFW_ANY);
         return install(argv[2]);
     }
@@ -195,7 +203,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
-    if (!ensure_service()) { error_box(L"The macOS runtime couldn't start. Open WSM to see what's wrong."); return 1; }
+    if (!ensure_service()) { error_box(service_error(L"The macOS runtime couldn't start. Open WSM to see what's wrong.")); return 1; }
 
     // Let the service bring the app's window to the front (the user just clicked its shortcut).
     AllowSetForegroundWindow(ASFW_ANY);

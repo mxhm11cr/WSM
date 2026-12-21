@@ -1,0 +1,200 @@
+0|Aplikacje systemowe
+1|Zamknij aplikacje systemowe
+2|Ustawienia systemowe
+3|Narzędzie dyskowe
+4|Konsola
+5|4 aplikacje
+6|Domyślna lokalizacja
+7|Uruchamianie instalatora macOS
+8|Przygotowywanie dysku
+9|Kopiowanie instalatora
+10|To potrwa kilka minut
+11|W tym czasie możesz normalnie korzystać z komputera
+12|Aplikacje Mac
+13|Sprawdzanie środowiska…
+14|Zainstaluj aplikację
+15|Ustawienia
+16|Zainstalowane aplikacje
+17|Dodaj swoją pierwszą aplikację Mac
+18|Upuść plik
+19| lub 
+20| tutaj albo kliknij go dwukrotnie w Eksploratorze plików. Pojawi się na pulpicie i w menu Start i otworzy się we własnym oknie.
+21|Wybierz plik
+22|Upuść, aby zainstalować
+23|Zamknij ustawienia
+24|Środowisko
+25|Uśpij
+26|Wyłącz
+27|Wybudź
+28|Uruchamiaj z systemem Windows
+29|Automatycznie uruchamiaj WSM i jego środowisko po zalogowaniu.
+30|Wył.
+31|Wł.
+32|Tryb
+33|Pełna zgodność uruchamia wszystkie frameworki macOS. Tryb lekki pojawi się później.
+34|Pełny
+35|Lekki
+36|Jeszcze niedostępne
+37|Pamięć masowa
+38|Zwolnij miejsce
+39|Oddaje systemowi Windows nieużywane miejsce w macOS. Działa, gdy następnym razem nie będzie otwarta żadna aplikacja Mac.
+40|Pamięć
+41|Konto macOS
+42|Hasło środowiska
+43|Użyj tego hasła, gdy aplikacja Mac poprosi o autoryzację. Aby je zmienić, środowisko musi działać.
+44|Ukryte
+45|Obecne hasło środowiska
+46|Pokaż
+47|Zmień
+48|Nowe hasło
+49|Potwierdź nowe hasło
+50|Użyj od 8 do 128 standardowych znaków drukowalnych.
+51|Zapisz hasło
+52|Urządzenia USB Apple
+53|iPhone i iPad (eksperymentalnie)
+54|Może być potrzebny zgodny sterownik WinUSB. Podłączone urządzenia mogą być niedostępne dla systemu Windows.
+55|Odśwież
+56|Pliki
+57|Folder udostępniony
+58|Pliki w tym miejscu są dostępne dla Twoich aplikacji Mac.
+59|Otwórz
+60|Rozwiązywanie problemów
+61|Raport diagnostyczny
+62|Zbiera dzienniki bez Twojej nazwy użytkownika i ścieżek plików.
+63|Zapisz
+64|Napraw środowisko
+65|Ponownie instaluje środowisko macOS. Pliki w folderze udostępnionym zostają zachowane.
+66|Napraw
+67|Odinstaluj
+68|Dodaj aplikację
+69|lub upuść plik
+70|Wbudowana w macOS · Dodaj
+71|Gotowe
+72|Wybudzanie…
+73|Usypianie…
+74|Odpoczywa · aplikacje otworzą się za kilka sekund
+75|Uśpione · otwarcie aplikacji je wybudzi
+76|Środowisko nieoczekiwanie się zatrzymało.
+77|Uruchom ponownie
+78|Środowisko macOS nie jest jeszcze zainstalowane.
+79|Skonfiguruj teraz
+80|zapisz raport diagnostyczny w Ustawieniach
+81|Pobieranie macOS…
+82|Instalowanie środowiska · 
+83| otwarte
+84|Otwieranie…
+85|Tylko Apple silicon
+86|Wbudowana w macOS
+87|Nie można dodać 
+88|Nie można zainstalować 
+89|Trwa dodawanie innej aplikacji. Chwileczkę.
+90|Przygotowywanie
+91|Instalowanie…
+92|Usługa w tle WSM nie odpowiada. Zamknij WSM i otwórz go ponownie.
+93|Skonfiguruj WSM
+94|Teraz kilka minut, a potem aplikacje Mac po prostu się otwierają.
+95|Kroki konfiguracji
+96|Witaj
+97|Przegląd
+98|Instalacja
+99|macOS działa w tle. Widzisz tylko swoje aplikacje.
+100|Aplikacje Mac jak u siebie w Windows
+101|WSM po cichu dodaje do tego komputera środowisko macOS. Zainstaluj aplikację Mac raz, a otworzy się jak każda aplikacja Windows.
+102|Własne okno
+103|Każda aplikacja na Twoim pulpicie, nigdy ekran Maca.
+104|Start i pasek zadań
+105|Ikony na pulpicie, pozycje w menu Start, przypinanie do paska zadań.
+106|Odpoczywa, gdy jest bezczynne
+107|Usypia się, gdy skończysz, i budzi w kilka sekund.
+108|Zaczynamy
+109|Wybierz środowisko
+110|Możesz to później zmienić w Ustawieniach.
+111|Pełna zgodność
+112|Zalecane
+113|Wszystkie frameworki i usługi macOS. Uruchamia najszerszą gamę aplikacji. Używa około 5 GB pamięci, gdy otwarte są aplikacje Mac.
+114|Lekki
+115|Później
+116|Uruchamia się szybciej i zużywa mniej pamięci, dla aplikacji potrzebujących mniej z macOS.
+117|Dalej
+118|Wstecz
+119|Gotowe, kiedy Ty jesteś gotowy
+120|Wszystko, co potrzebne, jest już na tym komputerze, więc nic nie zostanie pobrane.
+121|Środowisko jest pobierane bezpośrednio od Apple.
+122|Pobieranie
+123|Nic
+124|Potrzebne miejsce
+125|Około 
+126| na 
+127|Wolne miejsce
+128|Zajmuje około 
+129| minut. Korzystaj dalej z komputera; niech będzie podłączony do zasilania i nie usypia.
+130|Wybierając Zainstaluj, akceptujesz
+131|Umowę licencyjną oprogramowania macOS firmy Apple
+132|WSM pobiera macOS bezpośrednio od Apple i nigdy go nie rozpowszechnia.
+133|Platforma funkcji Hypervisor systemu Windows jest niedostępna. Włącz ją w Funkcjach systemu Windows i uruchom ponownie Windows. Jeśli nadal nie działa, sprawdź wirtualizację w BIOS/UEFI i czy hiperwizor Windows może się uruchomić.
+134|Sprawdź ponownie
+135|Instalowanie środowiska macOS
+136|Możesz zamknąć to okno. Instalacja będzie kontynuowana w tle.
+137|Pobieranie macOS od Apple
+138|Uruchamianie
+139|Przygotowywanie tego komputera
+140|Pobieranie macOS
+141|Instalowanie macOS
+142|Pierwsze uruchomienie
+143|Ostatnie poprawki
+144|Pracuję
+145|Wszystko gotowe
+146|Środowisko macOS jest gotowe. Otwórz dowolny plik .dmg, .pkg lub .zip albo upuść go na WSM, a zainstaluje się z ikoną na pulpicie.
+147|Otwórz WSM
+148|Spróbuj ponownie
+149|Zapisz raport diagnostyczny
+150|Konfiguracja została zatrzymana.
+151|Raport zapisano w 
+152|Nie można zapisać raportu.
+153|Nie można przygotować macOS. Zapisz raport diagnostyczny, aby sprawdzić, co poszło nie tak, i spróbuj ponownie.
+154|Ukryj
+155|Hasło jest niedostępne.
+156|Hasło zostało zmienione.
+157|Nie można zmienić hasła.
+158|Upuść pliki na okno WSM, aby je zainstalować.
+159|Nie można zainstalować aplikacji.
+160|Nie znaleziono urządzeń USB Apple.
+161|Odłącz
+162|Połącz
+163|Nie można zmienić połączenia USB.
+164|Nie można wyświetlić listy urządzeń USB.
+165|Otwórz WSM Manager, aby zobaczyć hasło środowiska.
+166|Hasła nie są zgodne.
+167|Otwórz WSM Manager, aby zmienić hasło.
+168|Zmienianie hasła…
+169|Nie można wyłączyć środowiska.
+170|Nie można odczytać ustawień uruchamiania.
+171|Nie można zmienić ustawień uruchamiania.
+172|Szukanie urządzeń USB Apple…
+173|Obsługa USB jest niedostępna.
+174|Nie można tego zaplanować. Spróbuj ponownie.
+175|WSM zwolni miejsce, gdy następnym razem przez kilka minut nie będzie otwarta żadna aplikacja Mac.
+176|Aplikacje Mac są na dysku twardym (
+177|), więc będą uruchamiać się powoli. Na dysku SSD uruchamiają się w kilka sekund.
+178| dodano do Twoich aplikacji.
+179| jest zainstalowana i się otwiera.
+180|Odinstalowano: 
+181|Dodaj 
+182| do swoich aplikacji
+183| nie może się otworzyć.
+184|Gotowe · 
+185|Zainstaluj aplikację
+186|Język
+d0|Miejsce środowiska: $1
+d1|Dodaj $1 do swoich aplikacji
+d2|$1 nie może się otworzyć.
+d3|Nie można dodać $1.
+d4|Nie można zainstalować $1.
+d5|Odinstalowano $1.
+d6|$1 dodano do Twoich aplikacji.
+d7|$1 jest zainstalowana i się otwiera.
+d8|Gotowe · otwarte: $1
+d9|Instalowanie środowiska · $1%
+d10|Około $1
+d11|Raport zapisano w $1
+d12|Aplikacje: $1

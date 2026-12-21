@@ -1,6 +1,6 @@
-; Build with ISCC /DStageDir="..." /DMyAppVersion="0.2.7" WSM-Setup.iss
+; Build with ISCC /DStageDir="..." /DMyAppVersion="0.2.9" WSM-Setup.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.7"
+  #define MyAppVersion "0.2.9"
 #endif
 #ifndef AppIdValue
   #define AppIdValue "{{FC777B63-3C0A-4B29-9E05-817D50AA8BA9}"
@@ -23,6 +23,9 @@ UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
 PrivilegesRequired=lowest
+; WSM installs per user, never elevated: a folder reached through a junction the user made
+; (WSM on another drive, #168) must work, so Inno's RedirectionGuard (error 448) stays off.
+RedirectionGuard=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#SourcePath}..\dist

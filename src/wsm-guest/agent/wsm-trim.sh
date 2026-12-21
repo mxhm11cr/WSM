@@ -11,7 +11,10 @@ VERSION=10
 STAMP=/Library/WSM/trim-version
 U=$(id -u)
 # Keep the Dock out of captured application pixels, including runtimes already trimmed.
-if [[ "$(defaults read com.apple.dock autohide 2>/dev/null)" != 1 ||
+# Desktop mode (/Library/WSM/desktop-mode, set by WSM) shows the whole Mac screen: Dock and
+# desktop icons stay as WSM set them there.
+DESKTOP_MODE=0; [[ -e /Library/WSM/desktop-mode ]] && DESKTOP_MODE=1
+if (( ! DESKTOP_MODE )) && [[ "$(defaults read com.apple.dock autohide 2>/dev/null)" != 1 ||
       "$(defaults read com.apple.dock autohide-delay 2>/dev/null)" != 86400 ]]; then
     defaults write com.apple.dock autohide -bool true
     defaults write com.apple.dock autohide-delay -float 86400
@@ -60,6 +63,15 @@ if [[ ! -f ~/Library/WSM/scroll-direction-set ]]; then
     defaults write -g com.apple.swipescrolldirection -bool false
     /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u 2>/dev/null
     mkdir -p ~/Library/WSM && touch ~/Library/WSM/scroll-direction-set
+fi
+# macOS 27: up to 0.2.8 WSM's profile for it (wsm27-tune.sh) switched off services that verify an
+# Apple Account's iCloud data and sign in to the App Store (#261). On again, once; they start with
+# the next sign-in.
+if [[ "$(sw_vers -productVersion)" == 27.* && ! -f ~/Library/WSM/icloud-services-on ]]; then
+    for j in com.apple.SecureBackupDaemon com.apple.amsaccountsd com.apple.syncdefaultsd com.apple.transparencyd com.apple.commerce; do
+        launchctl enable gui/$U/$j 2>/dev/null
+    done
+    mkdir -p ~/Library/WSM && touch ~/Library/WSM/icloud-services-on
 fi
 [[ "$1" != "--force" && -f $STAMP && "$(cat $STAMP)" == "$VERSION" ]] && applied && { echo "trim: up to date (v$VERSION)"; exit 0; }
 
@@ -161,9 +173,11 @@ defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false
 defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
 defaults write com.apple.universalaccess reduceMotion -bool false 2>/dev/null
 defaults write com.apple.universalaccess reduceTransparency -bool true 2>/dev/null
-defaults write com.apple.dock autohide -bool true
-defaults write com.apple.dock autohide-delay -float 86400
-defaults write com.apple.dock autohide-time-modifier -float 0
+if (( ! DESKTOP_MODE )); then
+    defaults write com.apple.dock autohide -bool true
+    defaults write com.apple.dock autohide-delay -float 86400
+    defaults write com.apple.dock autohide-time-modifier -float 0
+fi
 defaults write com.apple.dock launchanim -bool false
 defaults write com.apple.dock mineffect -string scale
 sudo pmset -a displaysleep 0 sleep 0 disksleep 0 powernap 0 >/dev/null 2>&1
@@ -187,7 +201,7 @@ defaults write com.apple.WindowManager EnableTopTilingByEdgeDrag -bool false
 defaults write com.apple.WindowManager EnableTilingOptionAccelerator -bool false
 for c in tl tr bl br; do defaults write com.apple.dock wvous-$c-corner -int 1; defaults write com.apple.dock wvous-$c-modifier -int 0; done
 defaults write com.apple.dock show-recents -bool false
-defaults write com.apple.finder CreateDesktop -bool false # no desktop icons
+(( DESKTOP_MODE )) || defaults write com.apple.finder CreateDesktop -bool false # no desktop icons
 defaults write NSGlobalDomain NSQuitAlwaysKeepsWindows -bool false
 # macOS' own full screen moves an app into a Space of its own: every other window vanishes from
 # Windows and the Dock and menu bar slide in over it (#156). WSM takes it out again with
