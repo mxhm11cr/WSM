@@ -133,6 +133,85 @@ var last = "", n = 0, lastSetup = null, iter = 0;
 var pb = $.NSPasteboard.generalPasteboard, pbKey = null, pbTick = 0;
 function pbText() { var t = pb.stringForType("public.utf8-plain-text"); return (t && !t.isNil()) ? t : null; }
 (function () { var t = pbText(); pbKey = t ? t.length + ":" + t.hash : ""; })();
+var axBound = false;
+try {
+  ObjC.import('ApplicationServices');
+  ObjC.bindFunction('AXIsProcessTrusted', ['bool', []]);
+  ObjC.bindFunction('AXUIElementCreateSystemWide', ['void *', []]);
+  ObjC.bindFunction('AXUIElementCopyAttributeValue', ['int', ['void *', 'id', 'void *']]);
+  ObjC.bindFunction('AXUIElementCopyParameterizedAttributeValue', ['int', ['void *', 'id', 'void *', 'void *']]);
+  ObjC.bindFunction('AXUIElementGetPid', ['int', ['void *', 'void *']]);
+  ObjC.bindFunction('CFCopyDescription', ['id', ['void *']]);
+  ObjC.bindFunction('CFRelease', ['void', ['void *']]);
+  axBound = true;
+} catch (e) {}
+function axDesc(ptr) {
+  var d = $.CFCopyDescription(ptr);
+  if (!d || d.isNil()) return "";
+  var s = ObjC.unwrap(d);
+  d.release;
+  return s || "";
+}
+function parseAxNums(s) {
+  var mx = /x:(-?\d+(?:\.\d+)?)/.exec(s), my = /y:(-?\d+(?:\.\d+)?)/.exec(s);
+  var mw = /w:(-?\d+(?:\.\d+)?)/.exec(s), mh = /h:(-?\d+(?:\.\d+)?)/.exec(s);
+  return {hasXY: !!(mx && my), x: mx ? +mx[1] : 0, y: my ? +my[1] : 0, w: mw ? +mw[1] : 0, h: mh ? +mh[1] : 0};
+}
+var axTick = 0, lastCaret = "";
+function probeCaret() {
+  if (!axBound || !$.AXIsProcessTrusted()) return;
+  var sys = $.AXUIElementCreateSystemWide();
+  if (!sys) return;
+  try {
+    var felRef = Ref();
+    if ($.AXUIElementCopyAttributeValue(sys, $("AXFocusedUIElement"), felRef) !== 0 || !felRef[0]) return;
+    var fel = felRef[0];
+    try {
+      var pidRef = Ref('int');
+      var pid = ($.AXUIElementGetPid(fel, pidRef) === 0) ? pidRef[0] : 0;
+      if (!pid) return;
+      var cx = null, cy = null;
+      var rngRef = Ref();
+      if ($.AXUIElementCopyAttributeValue(fel, $("AXSelectedTextRange"), rngRef) === 0 && rngRef[0]) {
+        var rng = rngRef[0];
+        try {
+          var bRef = Ref();
+          if ($.AXUIElementCopyParameterizedAttributeValue(fel, $("AXBoundsForRange"), rng, bRef) === 0 && bRef[0]) {
+            try {
+              var rc = parseAxNums(axDesc(bRef[0]));
+              if (rc.hasXY) { cx = Math.round(rc.x); cy = Math.round(rc.y + Math.max(rc.h, 16)); }
+            } finally { $.CFRelease(bRef[0]); }
+          }
+        } finally { $.CFRelease(rng); }
+      }
+      if (cx === null) {
+        var roleRef = Ref(), role = "";
+        if ($.AXUIElementCopyAttributeValue(fel, $("AXRole"), roleRef) === 0 && roleRef[0]) {
+          try { role = axDesc(roleRef[0]); } finally { $.CFRelease(roleRef[0]); }
+        }
+        if (role.indexOf("AXTextField") >= 0 || role.indexOf("AXTextArea") >= 0 ||
+            role.indexOf("AXSearchField") >= 0 || role.indexOf("AXComboBox") >= 0) {
+          var posRef = Ref(), szRef = Ref();
+          if ($.AXUIElementCopyAttributeValue(fel, $("AXPosition"), posRef) === 0 && posRef[0]) {
+            try {
+              var p = parseAxNums(axDesc(posRef[0]));
+              var h = 24;
+              if ($.AXUIElementCopyAttributeValue(fel, $("AXSize"), szRef) === 0 && szRef[0]) {
+                try { h = Math.min(Math.max(parseAxNums(axDesc(szRef[0])).h, 18), 40); }
+                finally { $.CFRelease(szRef[0]); }
+              }
+              if (p.hasXY) { cx = Math.round(p.x + 12); cy = Math.round(p.y + h); }
+            } finally { $.CFRelease(posRef[0]); }
+          }
+        }
+      }
+      if (cx !== null && cy !== null) {
+        var sig = pid + " " + cx + " " + cy;
+        if (sig !== lastCaret) { lastCaret = sig; out("X " + sig); }
+      }
+    } finally { $.CFRelease(fel); }
+  } finally { $.CFRelease(sys); }
+}
 while (true) {
   if (++pbTick % 6 == 0) {
     var t = pbText(), key = t ? t.length + ":" + t.hash : "";
@@ -164,6 +243,7 @@ while (true) {
   if (setup !== lastSetup) { out("A " + (setup ? "1" : "0")); lastSetup = setup; }
   var s = r.join(";");
   if (s != last || ++n % 80 == 0) { out("W " + s); last = s; } else out("K");
+  if (++axTick % 4 == 0) { try { probeCaret(); } catch (e) {} }
   // CGWindowListCopyWindowInfo's arrays are never freed in JXA (~3.5 MB a minute, #219): hand over to
   // a fresh reporter every 10 minutes. WSM starts the next one without dropping any window.
   if (++iter >= 12000) { out("R"); break; }
@@ -287,6 +367,20 @@ WindowStreamer::WindowStreamer(compositor::RootlessCompositor& compositor, std::
     ppm_path_ = (n > 0 && n < MAX_PATH ? std::string(tmp) : root_ + "\\cache\\tmp\\") + "wsm_stream_frame.ppm";
     std::error_code ec;
     desktop_mode_.store(std::filesystem::exists(root_ + "\\runtime\\config\\desktop-mode", ec));
+    host_ime_.store(std::filesystem::exists(root_ + "\\runtime\\config\\host-ime", ec));
+}
+
+void WindowStreamer::set_host_ime(bool on) {
+    std::error_code ec;
+    const std::string marker = root_ + "\\runtime\\config\\host-ime";
+    if (on) { std::filesystem::create_directories(root_ + "\\runtime\\config", ec); std::ofstream(marker) << "on\n"; }
+    else std::filesystem::remove(marker, ec);
+    host_ime_.store(on);
+    {
+        std::lock_guard<std::mutex> lk(held_mu_);
+        shift_tap_.reset();
+    }
+    compositor_.set_host_ime(on);
 }
 
 void WindowStreamer::set_desktop_mode(bool on) {
@@ -802,6 +896,7 @@ void WindowStreamer::start() {
     dump_thread_ = std::thread(&WindowStreamer::dump_loop, this);
     vnc_thread_ = std::thread(&WindowStreamer::vnc_loop, this);
     input_thread_ = std::thread(&WindowStreamer::input_loop, this);
+    text_thread_ = std::thread(&WindowStreamer::text_loop, this);
     setup_thread_ = std::thread(&WindowStreamer::setup_assistant_loop, this);
 }
 
@@ -809,6 +904,7 @@ void WindowStreamer::stop() {
     if (!running_.exchange(false)) return;
     if (watch_proc_) TerminateProcess(static_cast<HANDLE>(watch_proc_), 0);
     in_cv_.notify_all();
+    text_cv_.notify_all();
     if (vnc_sock_ != static_cast<uintptr_t>(INVALID_SOCKET)) closesocket(static_cast<SOCKET>(vnc_sock_));
     if (sh_proc_) TerminateProcess(static_cast<HANDLE>(sh_proc_), 0);
     if (vnc_thread_.joinable()) vnc_thread_.join();
@@ -818,6 +914,7 @@ void WindowStreamer::stop() {
     dump_cv_.notify_all();
     if (dump_thread_.joinable()) dump_thread_.join();
     if (input_thread_.joinable()) input_thread_.join();
+    if (text_thread_.joinable()) text_thread_.join();
     if (setup_thread_.joinable()) setup_thread_.join();
 }
 
@@ -995,6 +1092,32 @@ void WindowStreamer::watch_loop() {
                         last_clip_ = text;
                     }
                     if (on_guest_clipboard_) on_guest_clipboard_(text);
+                } else if (line.rfind("X ", 0) == 0) {
+                    uint32_t cpid = 0;
+                    int sx = 0, sy = 0;
+                    if (std::sscanf(line.c_str() + 2, "%u %d %d", &cpid, &sx, &sy) == 3 && cpid > 0) {
+                        uint64_t target_wid = 0;
+                        int32_t lx = 0, ly = 0;
+                        {
+                            std::lock_guard<std::mutex> lk(mu_);
+                            const GuestWin* best = nullptr;
+                            for (const auto& [wid, g] : wins_) {
+                                if (g.pid != cpid || !app_layer(g.layer)) continue;
+                                const bool contains = sx >= g.x && sx < g.x + g.w && sy >= g.y && sy < g.y + g.h;
+                                if (!best) { best = &g; continue; }
+                                const bool best_contains = sx >= best->x && sx < best->x + best->w && sy >= best->y && sy < best->y + best->h;
+                                if ((contains && !best_contains) || (contains == best_contains && g.z > best->z)) {
+                                    best = &g;
+                                }
+                            }
+                            if (best) {
+                                target_wid = kIdBase | best->wid;
+                                lx = sx - best->x;
+                                ly = sy - best->y;
+                            }
+                        }
+                        if (target_wid != 0) compositor_.set_caret_pos(target_wid, lx, ly);
+                    }
                 } else if (line == "A 1") {
                     setup_detection_known_.store(true);
                     if (!setup_active_.exchange(true)) apply_window_list(kDisconnected);
@@ -2233,8 +2356,12 @@ bool WindowStreamer::on_mouse_button(const proto::InputMouseButtonEvent& ev) {
     queue_abs(gx, g.y + ev.y);
     {
         std::lock_guard<std::mutex> lk(held_mu_);
-        if (ev.pressed) held_buttons_ |= bit;
-        else held_buttons_ &= ~bit;
+        if (ev.pressed) {
+            held_buttons_ |= bit;
+            shift_tap_.on_other_input();
+        } else {
+            held_buttons_ &= ~bit;
+        }
     }
     const char* b = ev.button == 1 ? "right" : ev.button == 2 ? "middle" : "left";
     queue_events(std::string("E{\"type\":\"btn\",\"data\":{\"down\":") + (ev.pressed ? "true" : "false") +
@@ -2307,6 +2434,10 @@ void WindowStreamer::release_held_input(bool all, const std::string& except_key,
 }
 
 void WindowStreamer::on_focus_lost() {
+    {
+        std::lock_guard<std::mutex> lk(held_mu_);
+        shift_tap_.reset();
+    }
     release_held_input(true);
     // Focus left WSM for another Windows app (WS_EX_NOACTIVATE menu/bar clicks never trigger
     // this): hide the hover bar immediately and dismiss any open macOS dropdown menu so it
@@ -2337,10 +2468,16 @@ bool WindowStreamer::on_key(const proto::InputKeyEvent& ev) {
         if (held_keys_.count(q)) return true;
     }
     release_held_input(false, q);
+    bool toggle_mac_ime = false;
     {
         std::lock_guard<std::mutex> lk(held_mu_);
         if (ev.pressed) held_keys_[q] = ev.vk_code;
         else held_keys_.erase(q);
+        bool other_held = (held_buttons_ != 0);
+        for (const auto& kv : held_keys_) {
+            if (kv.first != q) { other_held = true; break; }
+        }
+        toggle_mac_ime = shift_tap_.on_key(q, ev.pressed != 0, ev.repeat != 0, now_ms(), host_ime_.load(), other_held);
     }
     if (q == "meta_l" || q == "meta_r") command_down_.store(ev.pressed != 0);
     if (ev.pressed && command_down_.load() && (q == "w" || q == "q")) {
@@ -2352,7 +2489,51 @@ bool WindowStreamer::on_key(const proto::InputKeyEvent& ev) {
     }
     queue_events(std::string("E{\"type\":\"key\",\"data\":{\"down\":") + (ev.pressed ? "true" : "false") +
                  ",\"key\":{\"type\":\"qcode\",\"data\":\"" + q + "\"}}}");
+    if (toggle_mac_ime) {
+        queue_events("E{\"type\":\"key\",\"data\":{\"down\":true,\"key\":{\"type\":\"qcode\",\"data\":\"ctrl\"}}}");
+        queue_events("E{\"type\":\"key\",\"data\":{\"down\":true,\"key\":{\"type\":\"qcode\",\"data\":\"spc\"}}}");
+        queue_events("E{\"type\":\"key\",\"data\":{\"down\":false,\"key\":{\"type\":\"qcode\",\"data\":\"spc\"}}}");
+        queue_events("E{\"type\":\"key\",\"data\":{\"down\":false,\"key\":{\"type\":\"qcode\",\"data\":\"ctrl\"}}}");
+    }
     return true;
+}
+
+bool WindowStreamer::on_text(uint64_t window_id, const std::string& utf8_text) {
+    if ((window_id & kIdBase) == 0) return false;
+    if (!host_ime_.load() || utf8_text.empty() || utf8_text.size() > 65536 || !watching_.load()) return true;
+    {
+        std::lock_guard<std::mutex> lk(text_mu_);
+        text_q_.push_back(utf8_text);
+    }
+    text_cv_.notify_one();
+    return true;
+}
+
+void WindowStreamer::text_loop() {
+    for (;;) {
+        std::string text;
+        {
+            std::unique_lock<std::mutex> lk(text_mu_);
+            text_cv_.wait(lk, [&] { return !running_.load() || !text_q_.empty(); });
+            if (!running_.load()) break;
+            while (!text_q_.empty() && text.size() + text_q_.front().size() <= 65536) {
+                text += text_q_.front();
+                text_q_.pop_front();
+            }
+        }
+        if (text.empty() || !watching_.load()) continue;
+        {
+            std::lock_guard<std::mutex> lk(clip_mu_);
+            last_clip_ = text;
+        }
+        if (quick("printf %s '" + b64_encode(text) + "' | base64 -D | LANG=en_US.UTF-8 pbcopy", nullptr, 5000) == 0) {
+            release_held_input(true);
+            queue_events("E{\"type\":\"key\",\"data\":{\"down\":true,\"key\":{\"type\":\"qcode\",\"data\":\"meta_l\"}}}");
+            queue_events("E{\"type\":\"key\",\"data\":{\"down\":true,\"key\":{\"type\":\"qcode\",\"data\":\"v\"}}}");
+            queue_events("E{\"type\":\"key\",\"data\":{\"down\":false,\"key\":{\"type\":\"qcode\",\"data\":\"v\"}}}");
+            queue_events("E{\"type\":\"key\",\"data\":{\"down\":false,\"key\":{\"type\":\"qcode\",\"data\":\"meta_l\"}}}");
+        }
+    }
 }
 
 void WindowStreamer::debug_key(const std::string& q) {

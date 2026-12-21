@@ -974,6 +974,11 @@ int main() {
         if (streamer.on_key(ev)) return;
         guest_bridge.send_frame(wsm::proto::Channel::Window, wsm::proto::MsgType::InputKey, &ev, sizeof(ev));
     };
+    input_cbs.on_text = [&](uint64_t wid, const std::string& text) {
+        if (streamer.on_text(wid, text)) return;
+        guest_bridge.send_frame(wsm::proto::Channel::Window, wsm::proto::MsgType::InputText,
+                                text.data(), static_cast<uint32_t>(text.size()));
+    };
     input_cbs.on_mouse_move = [&](const wsm::proto::InputMouseMoveEvent& ev) {
         if (streamer.on_mouse_move(ev)) return;
         guest_bridge.send_frame(wsm::proto::Channel::Window, wsm::proto::MsgType::InputMouseMove, &ev, sizeof(ev));
@@ -1027,6 +1032,7 @@ int main() {
     // After start(): the compositor makes the process per-monitor DPI-aware, before which
     // GetDpiForSystem() always reports 96 (100 %).
     apply_ui_scale();
+    compositor.set_host_ime(streamer.host_ime());
 
     // Shared clipboard: Windows <-> the Mac apps (text).
     clipboard.start([&](const std::string& text) { streamer.set_guest_clipboard(text); });
@@ -1824,6 +1830,14 @@ int main() {
             const std::string value = extract_http_body(req);
             if (value == "on" || value == "off") {
                 streamer.set_desktop_mode(value == "on");
+                resp = http_response(200, "OK", "{\"ok\":true}");
+            } else resp = http_response(400, "Bad Request", "{\"ok\":false}");
+        } else if (method == "GET" && path == "/api/settings/host-ime") {
+            resp = http_response(200, "OK", std::string("{\"enabled\":") + (streamer.host_ime() ? "true" : "false") + "}");
+        } else if (method == "POST" && path == "/api/settings/host-ime") {
+            const std::string value = extract_http_body(req);
+            if (value == "on" || value == "off") {
+                streamer.set_host_ime(value == "on");
                 resp = http_response(200, "OK", "{\"ok\":true}");
             } else resp = http_response(400, "Bad Request", "{\"ok\":false}");
         } else if (method == "POST" && path == "/api/desktop/open") {

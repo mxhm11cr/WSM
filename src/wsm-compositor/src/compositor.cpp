@@ -25,6 +25,7 @@
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dcomp.lib")
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "imm32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "propsys.lib")
@@ -42,6 +43,8 @@ constexpr UINT WM_WSM_QUIT             = WM_APP + 3;
 constexpr UINT WM_WSM_RESCALE          = WM_APP + 4;   // UI scale changed: re-place every window
 constexpr UINT WM_WSM_FULLSCREEN       = WM_APP + 5;   // wParam window id, lParam 1 = on (set_fullscreen)
 constexpr UINT WM_WSM_RESTACK          = WM_APP + 6;   // lParam RestackPayload*, wParam 1 = activate (restack)
+constexpr UINT WM_WSM_CARET            = WM_APP + 7;   // lParam CaretPayload* (runtime points -> IME caret)
+constexpr UINT WM_WSM_HOST_IME         = WM_APP + 8;   // wParam 1 = host IME on, 0 = macOS IME (detached)
 
 std::wstring utf8_to_wide(const std::string& s) {
     if (s.empty()) return {};
@@ -77,6 +80,9 @@ struct WindowEntry {
     bool suppress_escape_release = false;
     bool menu = false;
     bool scaled = false;         // desktop mode: the whole runtime screen, fitted to the window
+    int caret_x = 0;
+    int caret_y = 0;
+    bool has_caret = false;
     RECT restored_rect{};
     LONG_PTR restored_style = 0;
     uint64_t frames_presented = 0;
@@ -101,7 +107,64 @@ struct RestackPayload {
     std::vector<uint64_t> ids;   // bottom first
 };
 
+struct CaretPayload {
+    uint64_t wid = 0;
+    int32_t x = 0;
+    int32_t y = 0;
+};
+
+void resolve_caret_client(const WindowEntry& e, HWND hwnd, int& cx, int& cy) {
+    if (e.has_caret) {
+        cx = e.caret_x;
+        cy = e.caret_y;
+        return;
+    }
+    RECT cr{};
+    GetClientRect(hwnd, &cr);
+    cx = std::max(24, static_cast<int>(cr.right / 3));
+    cy = std::max(48, static_cast<int>(cr.bottom / 3));
+}
+
+void apply_ime_caret(HWND hwnd, int x, int y) {
+    if (!hwnd) return;
+    static thread_local bool in_apply = false;
+    if (in_apply) return;
+    in_apply = true;
+    struct Guard { bool& f; ~Guard() { f = false; } } guard{in_apply};
+    RECT cr{};
+    GetClientRect(hwnd, &cr);
+    const int max_x = (cr.right > 1) ? static_cast<int>(cr.right - 1) : 0;
+    const int max_y = (cr.bottom > 1) ? static_cast<int>(cr.bottom - 1) : 0;
+    const int cx = std::clamp(x, 0, max_x);
+    const int cy = std::clamp(y, 0, max_y);
+    if (GetFocus() == hwnd) {
+        SetCaretPos(cx, cy);
+    }
+    if (HIMC himc = ImmGetContext(hwnd)) {
+        COMPOSITIONFORM cf{};
+        cf.dwStyle = CFS_POINT;
+        cf.ptCurrentPos = {cx, cy};
+        ImmSetCompositionWindow(himc, &cf);
+
+        CANDIDATEFORM cand{};
+        cand.dwIndex = 0;
+        cand.dwStyle = CFS_CANDIDATEPOS;
+        cand.ptCurrentPos = {cx, std::min(cy + 4, max_y)};
+        ImmSetCandidateWindow(himc, &cand);
+        ImmReleaseContext(hwnd, himc);
+    }
+}
+
 } // namespace
+
+std::string wide_to_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string out(static_cast<size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), out.data(), len, nullptr, nullptr);
+    return out;
+}
 
 uint32_t vk_to_mac_keycode(uint32_t vk) noexcept {
     switch (vk) {
@@ -152,6 +215,7 @@ struct RootlessCompositor::Impl {
     std::atomic<float> ui_scale{1.0f};     // runtime points -> Windows pixels (requested)
     std::atomic<float> drawn_scale{1.0f};  // the scale the open windows are laid out with
     std::atomic<float> frame_density{1.0f}; // frame pixels per runtime point
+    std::atomic<bool> host_ime{false};     // false = detach Windows IME (0.2.9 default), true = host IME composition
     std::unordered_map<uint64_t, std::unique_ptr<WindowEntry>> windows;
     std::unordered_map<HWND, uint64_t> hwnd_to_id;
 
@@ -482,6 +546,40 @@ struct RootlessCompositor::Impl {
                 std::unique_ptr<RestackPayload> p(reinterpret_cast<RestackPayload*>(lParam));
                 self->handle_restack(p->ids, wParam != 0);
                 return 0;
+            } else if (msg == WM_WSM_CARET) {
+                std::unique_ptr<CaretPayload> p(reinterpret_cast<CaretPayload*>(lParam));
+                if (p) self->handle_caret(p->wid, p->x, p->y);
+                return 0;
+            } else if (msg == WM_WSM_HOST_IME) {
+                const bool enabled = (wParam != 0);
+                self->host_ime.store(enabled);
+                std::vector<HWND> hwnds;
+                HWND focused_hwnd = nullptr;
+                int fcx = 0, fcy = 0;
+                {
+                    std::lock_guard<std::recursive_mutex> lock(self->mutex);
+                    for (auto& [id, entry] : self->windows) {
+                        if (!entry->hwnd) continue;
+                        hwnds.push_back(entry->hwnd);
+                        if (GetFocus() == entry->hwnd) {
+                            focused_hwnd = entry->hwnd;
+                            resolve_caret_client(*entry, entry->hwnd, fcx, fcy);
+                        }
+                    }
+                }
+                for (HWND h : hwnds) {
+                    if (enabled) ImmAssociateContextEx(h, nullptr, IACE_DEFAULT);
+                    else ImmAssociateContext(h, nullptr);
+                }
+                if (focused_hwnd) {
+                    if (enabled) {
+                        CreateCaret(focused_hwnd, nullptr, 1, 18);
+                        apply_ime_caret(focused_hwnd, fcx, fcy);
+                    } else {
+                        DestroyCaret();
+                    }
+                }
+                return 0;
             } else if (msg == WM_WSM_RESCALE) {
                 // Geometry only arrives when a window changes in the runtime: apply the new
                 // scale to the open windows now (size, drawing and input mapping together).
@@ -547,11 +645,21 @@ struct RootlessCompositor::Impl {
             case WM_SETFOCUS:
             case WM_KILLFOCUS: {
                 bool focused = (msg == WM_SETFOCUS);
+                int cx = 0, cy = 0;
                 {
                     std::lock_guard<std::recursive_mutex> lock(self->mutex);
                     if (auto it = self->windows.find(wid); it != self->windows.end()) {
                         it->second->focused = focused;
+                        if (focused) resolve_caret_client(*it->second, hwnd, cx, cy);
                     }
+                }
+                if (focused) {
+                    if (self->host_ime.load()) {
+                        CreateCaret(hwnd, nullptr, 1, 18);
+                        apply_ime_caret(hwnd, cx, cy);
+                    }
+                } else {
+                    if (self->host_ime.load()) DestroyCaret();
                 }
                 if (focused && self->callbacks.on_window_action) {
                     proto::WindowActionEvent ev{};
@@ -797,6 +905,19 @@ struct RootlessCompositor::Impl {
             case WM_MBUTTONDOWN: case WM_MBUTTONUP:
             case WM_LBUTTONDBLCLK: case WM_RBUTTONDBLCLK: case WM_MBUTTONDBLCLK: {
                 const bool pressed = msg != WM_LBUTTONUP && msg != WM_RBUTTONUP && msg != WM_MBUTTONUP;
+                if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
+                    const int cx = GET_X_LPARAM(lParam);
+                    const int cy = GET_Y_LPARAM(lParam);
+                    {
+                        std::lock_guard<std::recursive_mutex> lock(self->mutex);
+                        if (auto it = self->windows.find(wid); it != self->windows.end()) {
+                            it->second->caret_x = cx;
+                            it->second->caret_y = cy;
+                            it->second->has_caret = true;
+                        }
+                    }
+                    if (self->host_ime.load()) apply_ime_caret(hwnd, cx, cy);
+                }
                 // Keep receiving moves while a button is held (drags that leave the window).
                 if (pressed) SetCapture(hwnd);
                 else if (!(wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) ReleaseCapture();
@@ -834,8 +955,10 @@ struct RootlessCompositor::Impl {
             case WM_KEYUP:
             case WM_SYSKEYDOWN:
             case WM_SYSKEYUP:
-                // A key an input method took anyway: which one it was is in the scan code.
+                // A key an input method took anyway: in host IME mode let Windows IME compose it;
+                // in macOS IME mode recover the physical key from the scan code (0.2.9).
                 if (wParam == VK_PROCESSKEY) {
+                    if (self->host_ime.load()) return DefWindowProcW(hwnd, msg, wParam, lParam);
                     const UINT scan = ((lParam >> 16) & 0xff) | ((lParam & (1 << 24)) ? 0xe000u : 0u);
                     wParam = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
                     if (wParam == VK_LSHIFT || wParam == VK_RSHIFT) wParam = VK_SHIFT;
@@ -885,6 +1008,70 @@ struct RootlessCompositor::Impl {
                     self->callbacks.on_key(ev);
                 }
                 return 0;
+            case WM_IME_STARTCOMPOSITION:
+            case WM_IME_NOTIFY:
+                if (self->host_ime.load() &&
+                    (msg == WM_IME_STARTCOMPOSITION || wParam == IMN_OPENCANDIDATE)) {
+                    int cx = 0, cy = 0;
+                    {
+                        std::lock_guard<std::recursive_mutex> lock(self->mutex);
+                        if (auto it = self->windows.find(wid); it != self->windows.end()) {
+                            resolve_caret_client(*it->second, hwnd, cx, cy);
+                        }
+                    }
+                    apply_ime_caret(hwnd, cx, cy);
+                }
+                break;
+            case WM_IME_REQUEST:
+                if (self->host_ime.load() && wParam == IMR_QUERYCHARPOSITION && lParam) {
+                    auto* icp = reinterpret_cast<IMECHARPOSITION*>(lParam);
+                    int cx = 0, cy = 0;
+                    {
+                        std::lock_guard<std::recursive_mutex> lock(self->mutex);
+                        if (auto it = self->windows.find(wid); it != self->windows.end()) {
+                            resolve_caret_client(*it->second, hwnd, cx, cy);
+                        }
+                    }
+                    RECT cr{};
+                    GetClientRect(hwnd, &cr);
+                    cx = std::clamp(cx, 0, std::max(0, static_cast<int>(cr.right - 1)));
+                    cy = std::clamp(cy, 0, std::max(0, static_cast<int>(cr.bottom - 1)));
+                    POINT screen_pt{cx, std::max(0, cy - 18)};
+                    ClientToScreen(hwnd, &screen_pt);
+                    icp->pt = screen_pt;
+                    icp->cLineHeight = 18;
+                    GetWindowRect(hwnd, &icp->rcDocument);
+                    return TRUE;
+                }
+                break;
+            case WM_IME_COMPOSITION: {
+                if (!self->host_ime.load()) break;
+                int cx = 0, cy = 0;
+                {
+                    std::lock_guard<std::recursive_mutex> lock(self->mutex);
+                    if (auto it = self->windows.find(wid); it != self->windows.end()) {
+                        resolve_caret_client(*it->second, hwnd, cx, cy);
+                    }
+                }
+                apply_ime_caret(hwnd, cx, cy);
+                if ((lParam & GCS_RESULTSTR) != 0 && self->callbacks.on_text) {
+                    HIMC himc = ImmGetContext(hwnd);
+                    if (himc) {
+                        LONG bytes = ImmGetCompositionStringW(himc, GCS_RESULTSTR, nullptr, 0);
+                        if (bytes > 0) {
+                            std::wstring wtext(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
+                            LONG read = ImmGetCompositionStringW(himc, GCS_RESULTSTR, wtext.data(), static_cast<DWORD>(bytes));
+                            if (read > 0) {
+                                wtext.resize(static_cast<size_t>(read) / sizeof(wchar_t));
+                                std::string utf8 = wide_to_utf8(wtext);
+                                if (!utf8.empty()) self->callbacks.on_text(wid, utf8);
+                            }
+                        }
+                        ImmReleaseContext(hwnd, himc);
+                    }
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -924,10 +1111,9 @@ struct RootlessCompositor::Impl {
                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr
             );
             if (!hwnd) return;
-            // No Windows input method here (#271): Pinyin and the others keep every key to compose
-            // their own text, which has nowhere to go, so nothing could be typed. The keys go to
-            // macOS as they are, and its own input method does the composing.
-            ImmAssociateContext(hwnd, nullptr);
+            // When host IME is off (default), detach the Windows input context (#271) so keys
+            // pass straight to macOS. When host IME is on, keep it attached for CJK composition.
+            if (!host_ime.load()) ImmAssociateContext(hwnd, nullptr);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             if (popup) {
                 // The window's shape comes from its own pixels (transparent corners cut by the
@@ -977,6 +1163,32 @@ struct RootlessCompositor::Impl {
         }
     }
 
+    void handle_caret(uint64_t wid, int32_t local_x, int32_t local_y) {
+        HWND target = nullptr;
+        int cx = 0, cy = 0;
+        {
+            std::lock_guard<std::recursive_mutex> lock(mutex);
+            auto it = windows.find(wid);
+            if (it == windows.end() || !it->second->hwnd) return;
+            auto& e = *it->second;
+            RECT client{};
+            GetClientRect(e.hwnd, &client);
+            int src_w = e.bounds.width, src_h = e.bounds.height;
+            if (e.scaled && e.surface_w && e.surface_h) {
+                const float d = std::max(0.25f, frame_density.load());
+                src_w = std::max(1, static_cast<int>(std::lround(e.surface_w / d)));
+                src_h = std::max(1, static_cast<int>(std::lround(e.surface_h / d)));
+            }
+            runtime_point_to_client(client.right, client.bottom, src_w, src_h,
+                                    e.fullscreen || e.scaled, drawn_scale.load(), local_x, local_y, cx, cy);
+            e.caret_x = cx;
+            e.caret_y = cy;
+            e.has_caret = true;
+            target = e.hwnd;
+        }
+        if (host_ime.load()) apply_ime_caret(target, cx, cy);
+    }
+
     void handle_destroy(uint64_t wid) {
         std::lock_guard<std::recursive_mutex> lock(mutex);
         auto it = windows.find(wid);
@@ -1011,6 +1223,17 @@ void RootlessCompositor::restack(std::vector<uint64_t> bottom_to_top, bool activ
 void RootlessCompositor::set_fullscreen(uint64_t window_id, bool on) {
     // On the window thread: its SetWindowPos calls come back into WM_SIZE, which takes the lock.
     if (impl_->control_hwnd) PostMessageW(impl_->control_hwnd, WM_WSM_FULLSCREEN, static_cast<WPARAM>(window_id), on ? 1 : 0);
+}
+
+void RootlessCompositor::set_caret_pos(uint64_t window_id, int32_t local_x, int32_t local_y) {
+    if (!impl_->running.load() || !impl_->control_hwnd) return;
+    auto* p = new CaretPayload{window_id, local_x, local_y};
+    if (!PostMessageW(impl_->control_hwnd, WM_WSM_CARET, 0, reinterpret_cast<LPARAM>(p))) delete p;
+}
+
+void RootlessCompositor::set_host_ime(bool enabled) {
+    if (impl_->host_ime.exchange(enabled) == enabled && !impl_->control_hwnd) return;
+    if (impl_->control_hwnd) PostMessageW(impl_->control_hwnd, WM_WSM_HOST_IME, enabled ? 1 : 0, 0);
 }
 
 bool RootlessCompositor::window_screen_rect(uint64_t window_id, int& left, int& top, int& right, int& bottom) const {

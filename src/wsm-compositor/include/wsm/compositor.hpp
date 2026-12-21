@@ -26,6 +26,8 @@ struct WindowSummary {
 
 struct InputCallbacks {
     std::function<void(const proto::InputKeyEvent&)> on_key;
+    // Committed text from a Windows host IME (UTF-8), e.g. Chinese/Japanese/Korean composition.
+    std::function<void(uint64_t window_id, const std::string& utf8_text)> on_text;
     std::function<void(const proto::InputMouseMoveEvent&)> on_mouse_move;
     std::function<void(const proto::InputMouseButtonEvent&)> on_mouse_button;
     std::function<void(const proto::InputScrollEvent&)> on_scroll;
@@ -48,6 +50,9 @@ struct InputCallbacks {
 
 // Translates a Windows VK code to a macOS Carbon/CGKeyCode virtual keycode
 uint32_t vk_to_mac_keycode(uint32_t vk_code) noexcept;
+
+// Converts a UTF-16 string (e.g. from ImmGetCompositionStringW) to UTF-8.
+std::string wide_to_utf8(const std::wstring& w);
 
 class RootlessCompositor {
 public:
@@ -107,6 +112,10 @@ public:
     bool window_screen_rect(uint64_t window_id, int& left, int& top, int& right, int& bottom) const;
     // Puts an app window into Windows fullscreen or takes it out (as its green button does).
     void set_fullscreen(uint64_t window_id, bool on);
+    // Updates the caret position (in window-local runtime points) used to anchor the host IME candidate window.
+    void set_caret_pos(uint64_t window_id, int32_t local_x, int32_t local_y);
+    // Enables Windows host IME composition (true) or detaches host IME for macOS-side input sources (false).
+    void set_host_ime(bool enabled);
     // Stacks these app windows (bottom first) above WSM's other windows, as macOS stacks them,
     // without moving them above windows of other Windows apps. With `activate`, and a WSM window
     // in the foreground, the last one takes the focus. Nothing changes when WSM's top window is

@@ -496,7 +496,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshHostIme(); refreshStartMenuFolder(); refreshUiScale(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -802,6 +802,26 @@ $("open-desktop").onclick = async () => {
   b.disabled = false;
 };
 refreshDesktopMode();
+
+async function refreshHostIme() {
+  let r;
+  try { r = await api("/api/settings/host-ime"); } catch { return; }
+  const b = $("host-ime-toggle");
+  if (!b) return;
+  b.setAttribute("aria-pressed", String(!!r.enabled)); b.textContent = r.enabled ? "On" : "Off";
+}
+$("host-ime-toggle").onclick = async () => {
+  const b = $("host-ime-toggle"); const on = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/host-ime", { method: "POST", body: on ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change the setting.", "bad");
+    else toast(on ? "Using Windows input method in Mac windows." : "Using macOS input methods (tap Shift to switch).");
+  } catch { toast("Couldn't change the setting.", "bad"); }
+  b.disabled = false;
+  refreshHostIme();
+};
+refreshHostIme();
 
 async function refreshIdleShutdown() {
   let r;
