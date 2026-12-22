@@ -1,6 +1,7 @@
 #include "wsm/child_processes.hpp"
 #include "wsm/event_log.hpp"
 #include "wsm/window_streamer.hpp"
+#include "wsm/window_reporter_pipe.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
 #include "wsm/ssh_tools.hpp"
@@ -924,9 +925,10 @@ void WindowStreamer::watch_loop() {
         int64_t last_output = now_ms(); bool received_output = false;
         while (running_.load()) {
             DWORD available = 0;
-            if (!PeekNamedPipe(p.out_r, nullptr, 0, nullptr, &available, nullptr)) break;
-            if (!available) {
-                if (WaitForSingleObject(p.process, 10) == WAIT_OBJECT_0) break;
+            const auto output = poll_window_reporter_pipe(p.out_r, available,
+                [&] { return WaitForSingleObject(p.process, 10); });
+            if (output == ReporterPipeState::Closed || output == ReporterPipeState::Error) break;
+            if (output == ReporterPipeState::Idle) {
                 if (window_watcher_timed_out(now_ms() - last_output, received_output)) {
                     wsm::core::LogTo(root_, "window-stream.log", wsm::core::LogLevel::Warn, "windows") << "Window reporter stopped responding; reconnecting without restarting macOS\n";
                     break;
