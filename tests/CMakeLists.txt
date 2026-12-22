@@ -64,3 +64,7 @@ add_test(NAME wsm_webdav_tests COMMAND wsm_webdav_tests)
 add_executable(wsm_event_log_tests wsm_event_log_tests.cpp)
 target_link_libraries(wsm_event_log_tests PRIVATE wsm-core)
 add_test(NAME wsm_event_log_tests COMMAND wsm_event_log_tests)
+
+add_executable(wsm_window_reporter_pipe_tests wsm_window_reporter_pipe_tests.cpp)
+target_include_directories(wsm_window_reporter_pipe_tests PRIVATE ../src/wsm-runtime/include)
+add_test(NAME wsm_window_reporter_pipe_tests COMMAND wsm_window_reporter_pipe_tests)

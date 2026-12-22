@@ -83,26 +83,37 @@ std::string xml_escape(const std::string& s) {
     return o;
 }
 
-std::string http_date(std::time_t t) {
+// A failed gmtime_s fills tm with -1. Formatting that value invokes the CRT's
+// invalid-parameter fail-fast, killing the daemon, not just this request.
+// Use one checked path for HTTP and XML dates; never change the file itself.
+std::string utc_date(std::time_t t, const char* format, const char* fallback) {
     std::tm g{};
-    gmtime_s(&g, &t);
-    char b[64];
-    std::strftime(b, sizeof(b), "%a, %d %b %Y %H:%M:%S GMT", &g);
+    if (gmtime_s(&g, &t) != 0) return fallback;
+    char b[64]{};
+    if (std::strftime(b, sizeof(b), format, &g) == 0) return fallback;
     return b;
 }
 
+std::string http_date(std::time_t t) {
+    return utc_date(t, "%a, %d %b %Y %H:%M:%S GMT", "Thu, 01 Jan 1970 00:00:00 GMT");
+}
+
 std::string iso_date(std::time_t t) {
-    std::tm g{};
-    gmtime_s(&g, &t);
-    char b[64];
-    std::strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", &g);
-    return b;
+    return utc_date(t, "%Y-%m-%dT%H:%M:%SZ", "1970-01-01T00:00:00Z");
 }
 
 std::time_t to_time_t(fs::file_time_type ft) {
     using namespace std::chrono;
     auto sys = time_point_cast<system_clock::duration>(ft - fs::file_time_type::clock::now() + system_clock::now());
     return system_clock::to_time_t(sys);
+}
+
+std::time_t last_modified_time(const fs::path& path) {
+    std::error_code ec;
+    const auto time = fs::last_write_time(path, ec);
+    // The file may disappear or become inaccessible after the initial lookup.
+    // Do not convert the error sentinel as though it were a real file date.
+    return ec ? std::time_t{0} : to_time_t(time);
 }
 
 // macOS writes these next to every file on a network volume; they never reach Windows.
@@ -456,7 +467,7 @@ void WebDavServer::serve(uintptr_t sock) {
                     std::string self_href = href + (is_dir ? "/" : "");
                     std::string name = t.segs.size() == 1 ? t.segs[0] : t.segs.back();
                     uint64_t sz = is_dir ? 0 : fs::file_size(t.path, ec);
-                    std::time_t mt = to_time_t(fs::last_write_time(t.path, ec));
+                    std::time_t mt = last_modified_time(t.path);
                     if (t.segs.size() == 1) {
                         ULARGE_INTEGER fr{}, tot{};
                         GetDiskFreeSpaceExW(t.path.wstring().c_str(), &fr, &tot, nullptr);
@@ -476,7 +487,7 @@ void WebDavServer::serve(uintptr_t sock) {
                             if (e2) continue;
                             uint64_t fsz = d ? 0 : it->file_size(e2);
                             if (e2) continue;
-                            std::time_t m = to_time_t(it->last_write_time(e2));
+                            std::time_t m = last_modified_time(it->path());
                             body += prop_entry(href + "/" + url_encode_segment(n) + (d ? "/" : ""), n, d, fsz, m, 0, 0, false,
                                                d ? std::string() : mime_of(it->path()));
                         }
@@ -520,7 +531,7 @@ void WebDavServer::serve(uintptr_t sock) {
                 std::ostringstream hd;
                 hd << "HTTP/1.1 " << (ranged ? "206 Partial Content" : "200 OK") << "\r\nServer: WSM\r\nAccept-Ranges: bytes\r\n"
                    << "Content-Type: " << mime_of(t.path) << "\r\nContent-Length: " << len << "\r\n"
-                   << "Last-Modified: " << http_date(to_time_t(fs::last_write_time(t.path, ec))) << "\r\n";
+                   << "Last-Modified: " << http_date(last_modified_time(t.path)) << "\r\n";
                 if (ranged) hd << "Content-Range: bytes " << from << "-" << to_ << "/" << size << "\r\n";
                 hd << "\r\n";
                 if (!send_all(s, hd.str())) break;
