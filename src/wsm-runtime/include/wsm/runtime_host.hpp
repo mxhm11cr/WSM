@@ -57,6 +57,7 @@ public:
     // next start. macOS draws a sharp HiDPI desktop on its own from 3840 pixels wide. The runtime's
     // display has no window, so the size also goes to reims-vgpu as REIMS_VGPU_HEADLESS_MODE.
     std::string display_resolution() const;
+    bool display_native_mode() const;
     bool set_display_resolution(const std::string& resolution, std::string& err);
     // Graphics (graphics_fallback.hpp): "reims-vgpu" (GPU acceleration) or "vmware-svga"
     // (compatible, no GPU). Switching stops a running runtime; it starts again on the next app.

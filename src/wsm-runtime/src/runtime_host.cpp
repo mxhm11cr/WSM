@@ -162,6 +162,21 @@ bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
         fs::rename(vm_dir_ + "\\qemu.pid", vm_dir_ + "\\qemu.pid.stale-" + std::to_string(GetTickCount64()), ec);
         if (ec) { err = "WSM couldn't preserve the stale runtime process record."; return false; }
     }
+    // Native mode follows the current Windows display each time the Mac boots. A missing
+    // preference file intentionally means native, including for existing installations.
+    if (display_native_mode()) {
+        DEVMODEW dm{}; dm.dmSize = sizeof(dm);
+        if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) &&
+            dm.dmPelsWidth >= 1024 && dm.dmPelsWidth <= 7680 &&
+            dm.dmPelsHeight >= 720 && dm.dmPelsHeight <= 4320 &&
+            static_cast<uint64_t>(dm.dmPelsWidth) * dm.dmPelsHeight <= 33554432ull) {
+            const std::string native = std::to_string(dm.dmPelsWidth) + "x" + std::to_string(dm.dmPelsHeight);
+            if (reims("set " + vm_ + " --resolution " + native + " --env REIMS_VGPU_HEADLESS_MODE=" + native) != 0) {
+                err = "WSM couldn't apply this PC's screen size to macOS.";
+                return false;
+            }
+        }
+    }
     apply_profile();
     ensure_free_ssh_port();
     std::string out;
@@ -226,11 +241,37 @@ std::string RuntimeHost::display_resolution() const {
     return "1920x1080";
 }
 
+bool RuntimeHost::display_native_mode() const {
+    std::ifstream mode(vm_dir_ + "\\wsm-display-mode");
+    std::string value;
+    std::getline(mode, value);
+    return value != "override";
+}
+
 bool RuntimeHost::set_display_resolution(const std::string& resolution, std::string& err) {
     if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
     if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
     std::lock_guard<std::mutex> l(mu_);
-    if (reims("set " + vm_ + " --resolution " + resolution + " --env REIMS_VGPU_HEADLESS_MODE=" + resolution) != 0) { err = "WSM couldn't save the Mac screen size."; return false; }
+    const bool native_mode = resolution == "native";
+    std::string target = resolution;
+    if (native_mode) {
+        DEVMODEW dm{}; dm.dmSize = sizeof(dm);
+        if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) ||
+            dm.dmPelsWidth < 1024 || dm.dmPelsWidth > 7680 ||
+            dm.dmPelsHeight < 720 || dm.dmPelsHeight > 4320 ||
+            static_cast<uint64_t>(dm.dmPelsWidth) * dm.dmPelsHeight > 33554432ull) {
+            err = "This PC's screen size isn't supported.";
+            return false;
+        }
+        target = std::to_string(dm.dmPelsWidth) + "x" + std::to_string(dm.dmPelsHeight);
+    }
+    if (reims("set " + vm_ + " --resolution " + target + " --env REIMS_VGPU_HEADLESS_MODE=" + target) != 0) {
+        err = "WSM couldn't save the Mac screen size.";
+        return false;
+    }
+    std::ofstream mode(vm_dir_ + "\\wsm-display-mode", std::ios::trunc);
+    mode << (native_mode ? "native" : "override") << "\n";
+    if (!mode) { err = "WSM couldn't save the screen size preference."; return false; }
     return true;
 }
 
