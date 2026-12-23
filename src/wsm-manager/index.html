@@ -214,6 +214,15 @@
                 <div class="row-title">Mac screen</div>
                 <div class="row-sub" id="display-note">The size of macOS' screen. Mac windows can be at most this big.</div>
                 <div class="resources-line">
+                  <label><input id="display-override" type="checkbox" /> Override native screen size</label>
+                </div>
+                <div class="resources-line" id="display-ratio-row" hidden>
+                  <label>Aspect ratio <select id="display-ratio" aria-label="Screen aspect ratio">
+                    <option value="16:9">16:9</option><option value="16:10">16:10</option>
+                    <option value="21:9">21:9 (ultrawide)</option><option value="32:9">32:9 (super ultrawide)</option>
+                  </select></label>
+                </div>
+                <div class="resources-line" id="display-size-row" hidden>
                   <label>Size <select id="display-size" aria-label="Mac screen size"></select></label>
                 </div>
               </div>

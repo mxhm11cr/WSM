@@ -595,59 +595,64 @@ $("res-apply").onclick = async () => {
 };
 
 // ---------- Mac screen size (#165) ----------
-const DISPLAY_SIZES = [
-  ["1280x720", "1280 × 720"],
-  ["1280x800", "1280 × 800 (16:10)"],
-  ["1440x900", "1440 × 900 (16:10)"],
-  ["1600x900", "1600 × 900"],
-  ["1680x1050", "1680 × 1050 (16:10)"],
-  ["1920x1080", "1920 × 1080 (default)"],
-  ["1920x1200", "1920 × 1200 (16:10)"],
-  ["2560x1440", "2560 × 1440"],
-  ["2560x1600", "2560 × 1600 (16:10)"],
-  ["2880x1800", "2880 × 1800 (16:10)"],
-  ["3200x1800", "3200 × 1800"],
-  ["3840x2160", "3840 × 2160 — sharp (Retina) on 4K screens"],
-  ["3840x2400", "3840 × 2400 (16:10) — sharp (Retina)"],
-];
+const DISPLAY_GROUPS = {
+  "16:9": [["1280x720","1280 × 720"],["1600x900","1600 × 900"],["1920x1080","1920 × 1080"],["2560x1440","2560 × 1440"],["3200x1800","3200 × 1800"],["3840x2160","3840 × 2160 — sharp (Retina)"]],
+  "16:10": [["1280x800","1280 × 800"],["1440x900","1440 × 900"],["1680x1050","1680 × 1050"],["1920x1200","1920 × 1200"],["2560x1600","2560 × 1600"],["2880x1800","2880 × 1800"],["3840x2400","3840 × 2400 — sharp (Retina)"]],
+  "21:9": [["2560x1080","2560 × 1080"],["3440x1440","3440 × 1440"],["3840x1600","3840 × 1600"]],
+  "32:9": [["3840x1080","3840 × 1080"],["5120x1440","5120 × 1440"]],
+};
+const DISPLAY_SIZES = Object.values(DISPLAY_GROUPS).flat();
+const DISPLAY_RATIO_BY_SIZE = new Map(Object.entries(DISPLAY_GROUPS).flatMap(([ratio, sizes]) => sizes.map(([value]) => [value, ratio])));
 let displayLoaded = null;
+function refreshDisplaySizes(preferred = $("display-size").value) {
+  const sizes = DISPLAY_GROUPS[$("display-ratio").value] || DISPLAY_SIZES;
+  const sel = $("display-size"); sel.replaceChildren();
+  sizes.forEach(([value, label]) => { const o = document.createElement("option"); o.value = value; o.textContent = label; sel.appendChild(o); });
+  sel.value = sizes.some(([value]) => value === preferred) ? preferred : sizes[0][0];
+}
+function updateDisplayApply() {
+  if (!displayLoaded) return;
+  const native = !$("display-override").checked;
+  $("display-apply").disabled = native === !!displayLoaded.native_mode &&
+    (native || $("display-size").value === displayLoaded.resolution);
+}
 async function refreshDisplay() {
   let d;
   try { d = await api("/api/settings/display"); } catch { return; }
   if (!d || !d.resolution || !resourcesLoaded) { $("display-row").hidden = true; return; }
   displayLoaded = d;
-  const sel = $("display-size");
-  sel.replaceChildren();
-  const sizes = DISPLAY_SIZES.some(([v]) => v === d.resolution) ? DISPLAY_SIZES : [[d.resolution, d.resolution.replace("x", " × ")], ...DISPLAY_SIZES];
-  const native = d.host_width ? `${d.host_width}x${d.host_height}` : "";
-  sizes.forEach(([v, label]) => {
-    const o = document.createElement("option"); o.value = v;
-    o.textContent = label + (v === native ? " — same as this PC's screen" : "");
-    sel.appendChild(o);
-  });
-  sel.value = d.resolution;
+  $("display-override").checked = !d.native_mode;
+  const current = d.native_mode && d.host_width ? `${d.host_width}x${d.host_height}` : d.resolution;
+  $("display-ratio").value = DISPLAY_RATIO_BY_SIZE.get(current) || DISPLAY_RATIO_BY_SIZE.get(d.resolution) || "16:9";
+  refreshDisplaySizes(current);
+  $("display-ratio-row").hidden = !$("display-override").checked;
+  $("display-size-row").hidden = !$("display-override").checked;
   $("display-apply").disabled = true;
-  $("display-note").textContent = "The size of macOS' screen: Mac windows can be at most this big. " +
-    (d.host_width ? `This PC's screen is ${d.host_width} × ${d.host_height}. ` : "") +
-    "Larger sizes use more of the GPU and CPU while apps are open.";
+  $("display-note").textContent = "Native follows this PC's current screen size. Turn on the override to choose a fixed Mac screen size. Larger sizes use more of the GPU and CPU while apps are open.";
   $("display-row").hidden = false;
 }
-$("display-size").onchange = () => { if (displayLoaded) $("display-apply").disabled = $("display-size").value === displayLoaded.resolution; };
+$("display-override").onchange = () => {
+  const enabled = $("display-override").checked;
+  $("display-ratio-row").hidden = !enabled; $("display-size-row").hidden = !enabled;
+  if (enabled) refreshDisplaySizes();
+  updateDisplayApply();
+};
+$("display-ratio").onchange = () => { refreshDisplaySizes(); updateDisplayApply(); };
+$("display-size").onchange = updateDisplayApply;
 $("display-apply").onclick = async () => {
   const b = $("display-apply"); b.disabled = true;
+  const want = $("display-override").checked ? $("display-size").value : "native";
   let r;
-  try { r = await api("/api/settings/display", { method: "POST", body: $("display-size").value }); }
+  try { r = await api("/api/settings/display", { method: "POST", body: want }); }
   catch { r = { ok: false }; }
   if (!r.ok) { toast(r.error || "Couldn't change the Mac screen size.", "bad"); await refreshDisplay(); return; }
   await refreshDisplay();
   if (r.restart_needed && confirm("Restart macOS now to use the new screen size? Open Mac apps will close.")) {
     const s = await api("/api/vm/stop", { method: "POST" });
     if (s.ok) await api("/api/vm/start", { method: "POST" });
-    refreshRuntime();
-    toast("macOS is restarting with the new screen size.");
-  } else if (r.restart_needed) {
-    toast("Saved. The new screen size applies the next time macOS starts.");
-  } else toast("Saved.");
+    refreshRuntime(); toast("macOS is restarting with the new screen size.");
+  } else if (r.restart_needed) toast("Saved. The new screen size applies the next time macOS starts.");
+  else toast("Saved.");
 };
 
 // ---------- Graphics: GPU acceleration or compatible (VMware SVGA) ----------

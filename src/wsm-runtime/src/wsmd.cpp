@@ -1893,23 +1893,22 @@ int main() {
                 resp = http_response(400, "Bad Request", "{\"ok\":false,\"error\":\"" + json_escape_str(res_err) + "\"}");
             }
         } else if (method == "GET" && path == "/api/settings/display") {
-            // The Mac screen's size (#165). Mac windows can be at most this big, and macOS draws
-            // a sharp HiDPI desktop on its own from 3840 pixels wide.
+            // Native mode follows the primary Windows display whenever macOS starts.
             DEVMODEW dm{}; dm.dmSize = sizeof(dm);
             EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
-            resp = http_response(200, "OK", "{\"resolution\":\"" + runtime.display_resolution() + "\",\"host_width\":" +
-                                 std::to_string(dm.dmPelsWidth) + ",\"host_height\":" + std::to_string(dm.dmPelsHeight) + "}");
+            resp = http_response(200, "OK", "{\"resolution\":\"" + runtime.display_resolution() +
+                                 "\",\"native_mode\":" + (runtime.display_native_mode() ? "true" : "false") +
+                                 ",\"host_width\":" + std::to_string(dm.dmPelsWidth) +
+                                 ",\"host_height\":" + std::to_string(dm.dmPelsHeight) + "}");
         } else if (method == "POST" && path == "/api/settings/display") {
-            // 16:9 and 16:10 sizes; smaller ones let Mac mode (#223) fill a small monitor.
-            static const char* kSizes[] = {"1280x720", "1280x800", "1440x900", "1600x900", "1680x1050", "1920x1080",
-                                           "1920x1200", "2560x1440", "2560x1600", "2880x1800", "3200x1800", "3840x2160", "3840x2400"};
+            // Fixed-size override catalog, including ultrawide and super-ultrawide modes.
+            static const char* kSizes[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3200x1800", "3840x2160",
+                                           "1280x800", "1440x900", "1680x1050", "1920x1200", "2560x1600", "2880x1800", "3840x2400",
+                                           "2560x1080", "3440x1440", "3840x1600", "3840x1080", "5120x1440"};
             const std::string want = extract_http_body(req);
-            DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-            EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
-            const bool host_size = dm.dmPelsWidth >= 1024 && dm.dmPelsWidth <= 3840 && dm.dmPelsHeight >= 720 && dm.dmPelsHeight <= 2400 &&
-                                   want == std::to_string(dm.dmPelsWidth) + "x" + std::to_string(dm.dmPelsHeight);
             std::string disp_err;
-            if (!host_size && std::find(std::begin(kSizes), std::end(kSizes), want) == std::end(kSizes)) disp_err = "Choose one of the listed screen sizes.";
+            if (want != "native" && std::find(std::begin(kSizes), std::end(kSizes), want) == std::end(kSizes))
+                disp_err = "Choose a supported aspect ratio and screen size.";
             if (disp_err.empty() && runtime.set_display_resolution(want, disp_err)) {
                 const bool running = runtime.status().pid != 0;
                 resp = http_response(200, "OK", std::string("{\"ok\":true,\"restart_needed\":") + (running ? "true" : "false") + "}");
