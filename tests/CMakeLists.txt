@@ -43,6 +43,9 @@ if(WSM_TEST_BASH)
     add_test(NAME wsm_stage_installer_tests COMMAND "${WSM_TEST_BASH}"
         "${CMAKE_CURRENT_SOURCE_DIR}/wsm-stage-installer-tests.sh"
         "${PROJECT_SOURCE_DIR}/src/wsm-guest/provision/wsm-stage-installer.sh")
+    add_test(NAME wsm_portable_paths_tests COMMAND "${WSM_TEST_BASH}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/wsm-portable-paths-tests.sh"
+        "${PROJECT_SOURCE_DIR}")
 endif()
 
 add_executable(wsm_graphics_fallback_tests wsm_graphics_fallback_tests.cpp)
