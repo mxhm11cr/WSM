@@ -100,7 +100,10 @@ bool convert_icns_to_ico(const std::string& icns_path, const std::string& ico_ou
     if (best_png.empty()) return false;
 
     std::filesystem::create_directories(std::filesystem::path(ico_out_path).parent_path());
-    std::ofstream out(ico_out_path, std::ios::binary | std::ios::trunc);
+    // Written next to it and renamed: WSM's window asks for icons while they are being made,
+    // and a half-written .ico was served as a broken image.
+    const std::string tmp_path = ico_out_path + ".tmp";
+    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
     if (!out) return false;
 
     // ICONDIR (6 bytes) + ICONDIRENTRY (16 bytes) + PNG payload
@@ -118,7 +121,12 @@ bool convert_icns_to_ico(const std::string& icns_path, const std::string& ico_ou
 
     out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
     out.write(reinterpret_cast<const char*>(best_png.data()), best_png.size());
-    return out.good();
+    out.close();
+    std::error_code ec;
+    if (!out.good()) { std::filesystem::remove(tmp_path, ec); return false; }
+    std::filesystem::rename(tmp_path, ico_out_path, ec);
+    if (ec) { std::filesystem::remove(tmp_path, ec); return false; }
+    return true;
 }
 
 namespace {

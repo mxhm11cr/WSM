@@ -1,0 +1,200 @@
+0|Sistem Uygulamaları
+1|Sistem Uygulamalarını Kapat
+2|Sistem Ayarları
+3|Disk İzlencesi
+4|Konsol
+5|4 uygulama
+6|Varsayılan konum
+7|macOS yükleyicisi başlatılıyor
+8|Disk hazırlanıyor
+9|Yükleyici kopyalanıyor
+10|Bu işlem birkaç dakika sürer
+11|Bu sırada bilgisayarınızı normal şekilde kullanabilirsiniz
+12|Mac uygulamaları
+13|Çalışma ortamı denetleniyor…
+14|Uygulamayı yükle
+15|Ayarlar
+16|Yüklü uygulamalar
+17|İlk Mac uygulamanızı ekleyin
+18|Bir
+19| veya
+20| dosyasını buraya bırakın ya da Dosya Gezgini'nde çift tıklayın. Masaüstünüzde ve Başlat menüsünde görünür, kendi penceresinde açılır.
+21|Dosya seç
+22|Yüklemek için bırakın
+23|Ayarları kapat
+24|Çalışma ortamı
+25|Uyut
+26|Kapat
+27|Uyandır
+28|Windows ile başlat
+29|Oturum açtığınızda WSM'yi ve çalışma ortamını otomatik olarak başlatır.
+30|Kapalı
+31|Açık
+32|Mod
+33|Tam uyumluluk, tüm macOS çerçevelerini çalıştırır. Hafif mod daha sonra gelecek.
+34|Tam
+35|Hafif
+36|Henüz kullanılamıyor
+37|Depolama
+38|Yer aç
+39|macOS içinde kullanılmayan alanı Windows'a geri verir. Hiçbir Mac uygulaması açık olmadığında bir sonraki sefer çalışır.
+40|Bellek
+41|macOS hesabı
+42|Çalışma ortamı parolası
+43|Bir Mac uygulaması yetki istediğinde bu parolayı kullanın. Parolayı değiştirmek için çalışma ortamının çalışıyor olması gerekir.
+44|Gizli
+45|Geçerli çalışma ortamı parolası
+46|Göster
+47|Değiştir
+48|Yeni parola
+49|Yeni parolayı onaylayın
+50|8–128 arasında standart yazdırılabilir karakter kullanın.
+51|Parolayı kaydet
+52|Apple USB aygıtları
+53|iPhone ve iPad (deneysel)
+54|Uyumlu bir WinUSB sürücüsü gerekebilir. Bağlı aygıtlar Windows tarafından kullanılamayabilir.
+55|Yenile
+56|Dosyalar
+57|Paylaşılan klasör
+58|Buradaki dosyalar Mac uygulamalarınız tarafından kullanılabilir.
+59|Aç
+60|Sorun giderme
+61|Tanılama raporu
+62|Kullanıcı adınız ve dosya yollarınız çıkarılmış günlükleri toplar.
+63|Kaydet
+64|Çalışma ortamını onar
+65|macOS çalışma ortamını yeniden yükler. Paylaşılan klasördeki dosyalar korunur.
+66|Onar
+67|Kaldır
+68|Uygulama ekle
+69|veya bir dosya bırakın
+70|macOS'e dahil · Ekle
+71|Hazır
+72|Uyanıyor…
+73|Uykuya geçiyor…
+74|Dinleniyor · uygulamalar birkaç saniye içinde açılır
+75|Uykuda · bir uygulama açmak onu uyandırır
+76|Çalışma ortamı beklenmedik şekilde durdu.
+77|Yeniden başlat
+78|macOS çalışma ortamı henüz yüklenmedi.
+79|Şimdi kur
+80|Ayarlar'dan bir tanılama raporu kaydedin
+81|macOS indiriliyor…
+82|Çalışma ortamı yükleniyor ·
+83| açık
+84|Açılıyor…
+85|Yalnızca Apple silicon
+86|macOS'e dahil
+87|Eklenemedi:
+88|Yüklenemedi:
+89|Başka bir uygulama ekleniyor. Bir dakika.
+90|Hazırlanıyor
+91|Yükleniyor…
+92|WSM'nin arka plan hizmeti yanıt vermiyor. WSM'yi kapatıp yeniden açın.
+93|WSM'yi kur
+94|Birkaç dakika sürer, ardından Mac uygulamaları kolayca açılır.
+95|Kurulum adımları
+96|Hoş geldiniz
+97|Gözden geçir
+98|Yükle
+99|macOS arka planda çalışır. Siz yalnızca uygulamalarınızı görürsünüz.
+100|Mac uygulamaları, Windows'ta evinde gibi
+101|WSM bu bilgisayara sessizce bir macOS çalışma ortamı ekler. Bir Mac uygulamasını bir kez yükleyin, her Windows uygulaması gibi açılsın.
+102|Kendi penceresi
+103|Her uygulama masaüstünüzde, hiçbir zaman bir Mac ekranı olarak değil.
+104|Başlat ve görev çubuğu
+105|Masaüstü simgeleri, Başlat girdileri, görev çubuğuna sabitleme.
+106|Boştayken dinlenir
+107|İşiniz bitince uykuya geçer, saniyeler içinde uyanır.
+108|Başlayın
+109|Bir çalışma ortamı seçin
+110|Bunu daha sonra Ayarlar'dan değiştirebilirsiniz.
+111|Tam uyumluluk
+112|Önerilen
+113|Tüm macOS çerçeveleri ve hizmetleri. En geniş uygulama yelpazesini çalıştırır. Mac uygulamaları açıkken yaklaşık 5 GB bellek kullanır.
+114|Hafif
+115|Daha sonra
+116|Daha hızlı başlar ve daha az bellek kullanır; macOS'in daha azına ihtiyaç duyan uygulamalar için.
+117|Devam
+118|Geri
+119|Siz hazır olunca hazır
+120|Gereken her şey bu bilgisayarda zaten var, bu yüzden hiçbir şey indirilmeyecek.
+121|Çalışma ortamı doğrudan Apple'dan indirilir.
+122|İndirme
+123|Hiçbir şey
+124|Gereken alan
+125|Yaklaşık
+126| · 
+127|Boş alan
+128|Yaklaşık
+129| dakika sürer. Bu sırada bilgisayarınızı kullanmaya devam edin; fişte ve açık tutun.
+130|Yükle'yi seçerek şunu kabul etmiş olursunuz:
+131|Apple macOS Yazılım Lisans Sözleşmesi
+132|WSM, macOS'i doğrudan Apple'dan indirir ve hiçbir zaman yeniden dağıtmaz.
+133|Windows Hipervizör Platformu kullanılamıyor. Bunu Windows Özellikleri'nde açın ve Windows'u yeniden başlatın. Yine çalışmazsa BIOS/UEFI'deki sanallaştırmayı denetleyin ve Windows hipervizörünün başlayabildiğinden emin olun.
+134|Yeniden denetle
+135|macOS çalışma ortamı yükleniyor
+136|Bu pencereyi kapatabilirsiniz. Yükleme arka planda devam eder.
+137|macOS, Apple'dan indiriliyor
+138|Başlıyor
+139|Bu bilgisayar hazırlanıyor
+140|macOS alınıyor
+141|macOS yükleniyor
+142|İlk başlatma
+143|Son rötuşlar
+144|Çalışıyor
+145|Her şey hazır
+146|macOS çalışma ortamı hazır. Herhangi bir .dmg, .pkg veya .zip dosyasını açın ya da WSM üzerine bırakın; masaüstünüzde bir simgeyle yüklenir.
+147|WSM'yi aç
+148|Yeniden dene
+149|Tanılama raporunu kaydet
+150|Kurulum durdu.
+151|Rapor şuraya kaydedildi:
+152|Rapor kaydedilemedi.
+153|macOS hazırlanamadı. Neyin ters gittiğini görmek için bir tanılama raporu kaydedin, ardından yeniden deneyin.
+154|Gizle
+155|Parola kullanılamıyor.
+156|Parola güncellendi.
+157|Parola değiştirilemedi.
+158|Yüklemek için dosyaları WSM penceresine bırakın.
+159|Uygulama yüklenemedi.
+160|Apple USB aygıtı bulunamadı.
+161|Bağlantıyı kes
+162|Bağlan
+163|USB bağlantısı değiştirilemedi.
+164|USB aygıtları listelenemedi.
+165|Çalışma ortamı parolasını görmek için WSM Manager'ı açın.
+166|Parolalar eşleşmiyor.
+167|Parolayı değiştirmek için WSM Manager'ı açın.
+168|Parola değiştiriliyor…
+169|Çalışma ortamı kapatılamadı.
+170|Başlangıç ayarları okunamadı.
+171|Başlangıç ayarları değiştirilemedi.
+172|Apple USB aygıtları aranıyor…
+173|USB desteği kullanılamıyor.
+174|Bu zamanlanamadı. Yeniden deneyin.
+175|WSM, hiçbir Mac uygulaması birkaç dakika açık olmadığında bir sonraki sefer yer açacak.
+176|Mac uygulamaları bir sabit diskte (
+177|), bu yüzden yavaş başlarlar. Bir SSD onları saniyeler içinde başlatır.
+178| uygulamalarınıza eklendi.
+179| yüklendi ve açılıyor.
+180|Kaldırıldı:
+181|Ekle:
+182| uygulamalarınıza
+183| açılamadı.
+184|Hazır ·
+185|Uygulamayı yükle
+186|Dil
+d0|Çalışma ortamı depolama alanı: $1
+d1|$1 uygulamasını uygulamalarınıza ekle
+d2|$1 açılamadı.
+d3|$1 eklenemedi.
+d4|$1 yüklenemedi.
+d5|$1 kaldırıldı.
+d6|$1 uygulamalarınıza eklendi.
+d7|$1 yüklendi ve açılıyor.
+d8|Hazır · $1 açık
+d9|Çalışma ortamı yükleniyor · $1%
+d10|Yaklaşık $1
+d11|Rapor şuraya kaydedildi: $1
+d12|$1 uygulama

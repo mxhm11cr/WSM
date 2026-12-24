@@ -83,6 +83,8 @@ function renderStatus() {
   if (s.action) { a.hidden = false; a.textContent = s.action[0]; a.onclick = s.action[1]; } else a.hidden = true;
 
   $("rt-state").textContent = s.text;
+  document.querySelector(".status-dot").style.background =
+    s.tone === "ready" ? "var(--ok)" : s.tone === "bad" ? "var(--bad)" : s.tone === "busy" ? "var(--warn)" : "var(--ink-3)";
   const awake = ["ready", "waiting_for_guest", "setup_attention", "booting", "starting"].includes(state.runtime);
   $("rt-toggle").textContent = awake ? "Sleep" : "Wake";
 }
@@ -123,6 +125,15 @@ function attachTilt(tile) {
 // ---------- shelf ----------
 function initials(name) { return (name || "?").trim().charAt(0).toUpperCase(); }
 
+const ICON_RETRY_MS = [1500, 4000, 10000, 30000];
+// Retries an icon that failed to load, sooner at first (the tile refresh calls syncTileState).
+function retryIcon(img, url, holder) {
+  if (!holder.dataset.iconRetry || Date.now() < Number(holder.dataset.iconRetry)) return;
+  const tries = Number(holder.dataset.iconTries || 0);
+  holder.dataset.iconRetry = String(Date.now() + ICON_RETRY_MS[Math.min(tries, ICON_RETRY_MS.length - 1)]);
+  img.src = `${url}&t=${Date.now()}`;
+}
+
 function makeTile(app, i, firstPaint) {
   const node = $("tile-tpl").content.firstElementChild.cloneNode(true);
   node.dataset.id = app.id;
@@ -135,15 +146,18 @@ function makeTile(app, i, firstPaint) {
   img.onload = () => {
     img.hidden = false;
     node.querySelector(".fallback-icon")?.remove();
-    delete node.dataset.iconRetry;
+    delete node.dataset.iconRetry; delete node.dataset.iconTries;
     node.style.setProperty("--glow", sampleGlow(img, app.id));
   };
   img.onerror = () => {
+    // WSM may still be starting, or the icon still being made: try again soon, then less often.
+    const tries = Number(node.dataset.iconTries || 0) + 1;
+    node.dataset.iconTries = String(tries);
+    node.dataset.iconRetry = String(Date.now() + ICON_RETRY_MS[Math.min(tries, ICON_RETRY_MS.length) - 1]);
     if (node.querySelector(".fallback-icon")) return;
     const f = document.createElement("span");
     f.className = "fallback-icon"; f.textContent = initials(app.name);
     img.hidden = true; img.after(f);
-    node.dataset.iconRetry = String(Date.now() + 30000);
   };
   if (state.glow.has(app.id)) node.style.setProperty("--glow", state.glow.get(app.id));
   if (state.justInstalled.has(app.id)) { node.classList.add("pop"); state.justInstalled.delete(app.id); }
@@ -154,10 +168,7 @@ function makeTile(app, i, firstPaint) {
 }
 
 function syncTileState(node, app) {
-  if (node.dataset.iconRetry && Date.now() >= Number(node.dataset.iconRetry)) {
-    node.dataset.iconRetry = String(Date.now() + 30000);
-    node.querySelector("img").src = `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}&t=${Date.now()}`;
-  }
+  retryIcon(node.querySelector("img"), `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}`, node);
   const busy = state.busy.has(app.id);
   const running = state.running.has(app.name);
   node.toggleAttribute("data-busy", busy);
@@ -259,8 +270,13 @@ function renderSystemApps(shelf) {
       mini.className = "folder-mini";
       const img = document.createElement("img"), fallback = document.createElement("span");
       img.alt = ""; fallback.textContent = initials(app.name);
-      img.onload = () => { img.hidden = false; fallback.hidden = true; };
-      img.onerror = () => { img.hidden = true; fallback.hidden = false; };
+      img.onload = () => { img.hidden = false; fallback.hidden = true; delete mini.dataset.iconRetry; delete mini.dataset.iconTries; };
+      img.onerror = () => {
+        img.hidden = true; fallback.hidden = false;
+        const tries = Number(mini.dataset.iconTries || 0) + 1;
+        mini.dataset.iconTries = String(tries);
+        mini.dataset.iconRetry = String(Date.now() + ICON_RETRY_MS[Math.min(tries, ICON_RETRY_MS.length) - 1]);
+      };
       img.src = `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}`;
       mini.dataset.id = app.id; mini.append(img, fallback);
       folder.querySelector(".folder-preview").appendChild(mini);
@@ -282,6 +298,7 @@ function renderSystemApps(shelf) {
     }
     syncTileState(tile, visible);
     const mini = folder.querySelector(`.folder-mini[data-id="${app.id}"]`);
+    if (mini) retryIcon(mini.querySelector("img"), `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}`, mini);
     if (registered && mini && !mini.dataset.registered) {   // only the first four have a preview
       mini.dataset.registered = "1";
       mini.querySelector("img").src = `${API}/api/apps/icon?id=${encodeURIComponent(app.id)}&ready=1`;
@@ -479,7 +496,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshStartMenuFolder(); refreshUiScale(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -487,6 +504,26 @@ function setSettings(open) {
     $("password-change-form").hidden = true; $("password-message").textContent = "";
   }
 }
+// Settings shows one section at a time, picked on the left.
+function showSettingsPage(name) {
+  document.querySelectorAll(".settings-nav .nav-item").forEach((b) => {
+    const on = b.dataset.page === name;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    if (on) {
+      $("settings-page-title").textContent = b.querySelector(".nav-label").textContent.trim();
+      $("settings-page-sub").textContent = b.dataset.sub || "";
+      $("settings-page-icon").innerHTML = b.querySelector(".nav-ico").innerHTML;
+      $("settings-page-icon").dataset.page = name;
+    }
+  });
+  document.querySelectorAll(".settings-body .page").forEach((p) => { p.hidden = p.dataset.page !== name; });
+  $("settings").querySelector(".settings-body").scrollTop = 0;
+}
+document.querySelectorAll(".settings-nav .nav-item").forEach((b) => { b.onclick = () => showSettingsPage(b.dataset.page); });
+showSettingsPage("general");
+// The password card exists only once macOS is set up; until then its page says why.
+setInterval(() => { $("account-unavailable").hidden = !$("macos-account-settings").hidden; }, 1000);
 $("open-settings").onclick = () => setSettings(true);
 $("close-settings").onclick = () => setSettings(false);
 $("scrim").onclick = () => setSettings(false);
@@ -559,10 +596,19 @@ $("res-apply").onclick = async () => {
 
 // ---------- Mac screen size (#165) ----------
 const DISPLAY_SIZES = [
+  ["1280x720", "1280 × 720"],
+  ["1280x800", "1280 × 800 (16:10)"],
+  ["1440x900", "1440 × 900 (16:10)"],
+  ["1600x900", "1600 × 900"],
+  ["1680x1050", "1680 × 1050 (16:10)"],
   ["1920x1080", "1920 × 1080 (default)"],
+  ["1920x1200", "1920 × 1200 (16:10)"],
   ["2560x1440", "2560 × 1440"],
+  ["2560x1600", "2560 × 1600 (16:10)"],
+  ["2880x1800", "2880 × 1800 (16:10)"],
   ["3200x1800", "3200 × 1800"],
   ["3840x2160", "3840 × 2160 — sharp (Retina) on 4K screens"],
+  ["3840x2400", "3840 × 2400 (16:10) — sharp (Retina)"],
 ];
 let displayLoaded = null;
 async function refreshDisplay() {
@@ -573,7 +619,12 @@ async function refreshDisplay() {
   const sel = $("display-size");
   sel.replaceChildren();
   const sizes = DISPLAY_SIZES.some(([v]) => v === d.resolution) ? DISPLAY_SIZES : [[d.resolution, d.resolution.replace("x", " × ")], ...DISPLAY_SIZES];
-  sizes.forEach(([v, label]) => { const o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); });
+  const native = d.host_width ? `${d.host_width}x${d.host_height}` : "";
+  sizes.forEach(([v, label]) => {
+    const o = document.createElement("option"); o.value = v;
+    o.textContent = label + (v === native ? " — same as this PC's screen" : "");
+    sel.appendChild(o);
+  });
   sel.value = d.resolution;
   $("display-apply").disabled = true;
   $("display-note").textContent = "The size of macOS' screen: Mac windows can be at most this big. " +
@@ -656,6 +707,7 @@ async function refreshUpdate() {
   try { u = await api("/api/update/status"); } catch { return; }
   updateState = u;
   $("update-current").textContent = u.current || "";
+  if (u.current) $("about").textContent = `WSM ${u.current}`;
   const b = $("update-action"), note = $("update-note");
   const auto = $("update-auto"); auto.setAttribute("aria-pressed", String(!!u.automatic)); auto.textContent = u.automatic ? "On" : "Off";
   b.disabled = !!(u.checking || u.installing);
@@ -722,6 +774,35 @@ $("start-menu-folder-toggle").onclick = async () => {
   b.disabled = false;
   refreshStartMenuFolder();
 };
+async function refreshDesktopMode() {
+  let r;
+  try { r = await api("/api/settings/desktop-mode"); } catch { return; }
+  const b = $("desktop-mode-toggle");
+  b.setAttribute("aria-pressed", String(!!r.enabled)); b.textContent = r.enabled ? "On" : "Off";
+  $("open-desktop-row").hidden = !r.enabled;
+}
+$("desktop-mode-toggle").onclick = async () => {
+  const b = $("desktop-mode-toggle"); const on = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/desktop-mode", { method: "POST", body: on ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change the setting.", "bad");
+    else toast(on ? "macOS now opens as one desktop window." : "Mac apps open in their own windows again.");
+  } catch { toast("Couldn't change the setting.", "bad"); }
+  b.disabled = false;
+  refreshDesktopMode();
+};
+$("open-desktop").onclick = async () => {
+  const b = $("open-desktop");
+  b.disabled = true;
+  try {
+    const r = await api("/api/desktop/open", { method: "POST" });
+    if (!r.ok) toast(r.error || "Couldn't open the macOS desktop.", "bad");
+  } catch { toast("Couldn't open the macOS desktop.", "bad"); }
+  b.disabled = false;
+};
+refreshDesktopMode();
+
 async function refreshIdleShutdown() {
   let r;
   try { r = await api("/api/settings/idle-shutdown"); } catch { return; }
@@ -831,9 +912,14 @@ async function refreshApps() {
   try { state.apps = await api("/api/apps"); if (!Array.isArray(state.apps)) state.apps = []; } catch { state.apps = []; }
   renderApps();
 }
+// Polls overlap when wsmd is slow (the VM booting): only the newest refresh may write the state,
+// or an older answer arriving late puts back a runtime state or window list that's gone.
+let runtimeSeq = 0;
 async function refreshRuntime() {
+  const seq = ++runtimeSeq;
   try {
     const [vm, setup, wins] = await Promise.all([api("/api/vm/status"), api("/api/provision/status"), api("/api/windows")]);
+    if (seq !== runtimeSeq) return;
     state.runtime = setup && setup.vm_exists === false ? "not_installed" : vm.state;
     state.setup = setup;
     state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
@@ -844,7 +930,7 @@ async function refreshRuntime() {
         : `Up to ${(vm.ram_mb / 1024).toFixed(0)} GB while Mac apps are open`;
       $("rt-meter").style.width = `${Math.min(100, (used / vm.ram_mb) * 100).toFixed(0)}%`;
     }
-  } catch { state.runtime = "unknown"; }
+  } catch { if (seq !== runtimeSeq) return; state.runtime = "unknown"; }
   renderStatus();
   renderApps();
 }
@@ -873,6 +959,11 @@ $("free-space").onclick = async () => {
 // runs, Settings offers to delete 26 for its space. WSM asks macOS once (a dry run) and keeps
 // the answer; nothing is deleted without the confirmation below.
 let macos27Asked = false;
+// One pending timer per check: the 60 s intervals below call these checks too, and each call while
+// busy used to start one more 5 s / 15 s chain that never ended, so requests piled up for hours.
+const checkTimers = new Map();
+function checkAgain(fn, ms) { clearTimeout(checkTimers.get(fn)); checkTimers.set(fn, setTimeout(fn, ms)); }
+
 async function checkMacos27() {
   let s; try { s = await api("/api/macos27/status"); } catch { return; }
   if (!s) return;
@@ -886,13 +977,13 @@ async function checkMacos27() {
   if (s.busy) {
     row.hidden = !(last && last.macos27);
     if (s.phase === "removing") { row.hidden = false; note.textContent = "Removing macOS 26… This takes a few minutes."; btn.disabled = true; }
-    setTimeout(checkMacos27, 5000);
+    checkAgain(checkMacos27, 5000);
     return;
   }
   if (!last && !macos27Asked && state.runtime === "ready") {
     macos27Asked = true;
     await api("/api/macos27/check", { method: "POST" }).catch(() => null);
-    setTimeout(checkMacos27, 5000);
+    checkAgain(checkMacos27, 5000);
     return;
   }
   if (!last || !last.macos27) { row.hidden = true; return; }
@@ -902,7 +993,7 @@ async function checkMacos27() {
     note.textContent = `Removed. WSM gives the ${(last.frees_mb / 1024).toFixed(0)} GB back to Windows the next time no Mac app is open.`;
   } else if (last.has26) {
     row.hidden = false; btn.hidden = false;
-    note.textContent = `macOS 27 was built from macOS 26, which still takes ${(last.frees_mb / 1024).toFixed(0)} GB.` +
+    note.textContent = "macOS 27 was built from macOS 26, which is still on the disk" + (last.frees_mb > 0 ? ` and takes ${(last.frees_mb / 1024).toFixed(0)} GB.` : ".") +
       (last.recovery_file ? "" : " It stays: this runtime can't start Recovery without it.");
     btn.disabled = !last.recovery_file;
   } else {
@@ -911,12 +1002,12 @@ async function checkMacos27() {
   if (last.error) note.textContent += ` (${last.error})`;
 }
 $("remove-macos26").onclick = async () => {
-  if (!confirm("Remove macOS 26?\n\nFiles you kept in macOS 26 are deleted, and you can't start macOS 26 again without reinstalling. " +
+  if (!confirm("Remove macOS 26?\n\nFiles you kept in macOS 26 are deleted, and you can't go back to macOS 26 again without reinstalling. " +
                "macOS 27, its apps and files stay, and so does Recovery.")) return;
   const r = await api("/api/macos27/remove-26", { method: "POST", body: JSON.stringify({ confirm: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start removing macOS 26.", "bad"); return; }
   toast("Removing macOS 26…", "ok");
-  setTimeout(checkMacos27, 1000);
+  checkAgain(checkMacos27, 1000);
 };
 
 // Settings > macOS 27 > Build: on a macOS 26 runtime with GPU graphics. WSM downloads Apple's
@@ -929,11 +1020,17 @@ async function checkMacos27Build() {
   if (!b) return;
   const last = s && s.last;
   const on26 = last && !last.macos27 && /^26\./.test(last.version || "");
+  showMacosSwitch(b, last);
+  if (b.busy && b.job && b.job !== "build") {
+    row.hidden = true;
+    checkAgain(checkMacos27Build, 5000);
+    return;
+  }
   if (b.busy || b.state === "running") {
     row.hidden = false; btn.hidden = true;
     note.textContent = `Building macOS 27, step ${b.index + 1} of ${b.count}: ${b.label}…` + (b.detail ? ` (${b.detail})` : "") +
       " You can close this window; WSM carries on.";
-    setTimeout(checkMacos27Build, 15000);
+    checkAgain(checkMacos27Build, 15000);
     return;
   }
   if (b.state === "done") {
@@ -943,14 +1040,70 @@ async function checkMacos27Build() {
   }
   if (b.state === "failed") {
     row.hidden = false; btn.hidden = false; btn.textContent = "Try again";
-    note.textContent = `The build stopped at "${b.label}": ${b.error} macOS 26 keeps working. Try again carries on from this step.`;
+    note.textContent = `The build stopped at "${b.label}": ${b.error} ` +
+      (b.step === "firstboot" || b.step === "finish" ? (b.on26 ? "" : "Go back to macOS 26 below to keep working meanwhile. ") : "macOS 26 keeps working. ") +
+      "Try again carries on from this step.";
     return;
   }
-  row.hidden = !on26 || state.runtime !== "ready";
+  row.hidden = !on26 || b.on26 || state.runtime !== "ready";
   btn.hidden = false; btn.textContent = "Build macOS 27";
   note.textContent = "Experimental. Builds macOS 27 next to this macOS 26: about 30 GB download, 100 GB free space, a few hours. " +
     "macOS 26 stays until you remove it.";
 }
+// macOS 26 and 27 share the disk: Settings changes which one starts, and WSM checks that it did.
+// Apps of 26 are copied into 27 once by themselves; the button does it again.
+let switchErrorShown = "";
+function showMacosSwitch(b, last) {
+  const row = $("macos-switch-row"), title = $("macos-switch-title"), note = $("macos-switch-note"), btn = $("macos-switch");
+  const switching = b.busy && (b.job === "to26" || b.job === "to27");
+  const is27 = !!(last && last.macos27) && !b.on26;
+  const to = switching ? b.job.slice(2) : b.on26 ? "27" : "26";
+  row.hidden = !(switching || b.on26 || b.can_go_26 || is27);
+  title.textContent = to === "26" ? "Go back to macOS 26" : "Switch to macOS 27";
+  btn.textContent = to === "26" ? "Go back to 26" : "Switch to 27";
+  btn.dataset.to = to;
+  btn.hidden = switching || !(b.on26 || b.can_go_26);
+  btn.disabled = !!b.busy;
+  if (switching) note.textContent = `${b.detail || "Starting macOS"}… This takes a few minutes.`;
+  else if (b.on26) note.textContent = "This Mac runs macOS 26 again. macOS 27, its apps and files are still on the disk.";
+  else if (b.can_go_26) note.textContent = "Faster, and the one to use for Xcode. macOS 27, its apps and files stay, so you can switch again.";
+  else if (last && last.has26) note.textContent = "macOS 26 is on the disk, but this runtime was made before WSM kept its start-up files, so WSM can't start it.";
+  else note.textContent = "macOS 26 was removed from this runtime. Going back needs a new installation of macOS 26.";
+  if (b.job_error && !b.busy) note.textContent += ` (${b.job_error})`;
+  if (b.job_error && !b.busy && b.job_error !== switchErrorShown) toast(b.job_error, "bad");
+  switchErrorShown = b.busy ? "" : b.job_error || "";
+
+  const apps = $("macos27-apps-row"), appsNote = $("macos27-apps-note"), appsBtn = $("macos27-apps");
+  const copying = b.busy && b.job === "apps";
+  apps.hidden = !(copying || (is27 && last.has26));
+  appsBtn.hidden = copying; appsBtn.disabled = !!b.busy;
+  if (copying) appsNote.textContent = "Bringing your apps from macOS 26" + (b.detail ? `: ${b.detail}` : "") + "…";
+  else if (!b.apps) appsNote.textContent = "WSM copies the apps you had in macOS 26, with their settings, once macOS 27 has started.";
+  else if (b.apps.error) appsNote.textContent = `The apps couldn't be copied: ${b.apps.error}`;
+  else {
+    appsNote.textContent = !b.apps.brought && !b.apps.no_room && !b.apps.failed ? "macOS 27 has all the apps you had in macOS 26."
+      : (b.apps.brought === 1 ? "1 app was" : `${b.apps.brought} apps were`) + " copied into macOS 27. You may have to sign in to them again.";
+    if (b.apps.no_room) appsNote.textContent += ` Not enough space for: ${b.apps.no_room}.`;
+    if (b.apps.failed) appsNote.textContent += ` Couldn't be copied: ${b.apps.failed}.`;
+  }
+}
+$("macos-switch").onclick = async () => {
+  const to = $("macos-switch").dataset.to;
+  if (!confirm(to === "26"
+    ? "Go back to macOS 26?\n\nmacOS restarts, so save your work in Mac apps first. Your macOS 26 is as you left it: apps and files you added in macOS 27 stay in macOS 27. " +
+      "Nothing is deleted, and you can switch again here.\n\nIf macOS 26 doesn't start, WSM goes back to macOS 27 by itself."
+    : "Switch to macOS 27?\n\nmacOS restarts, so save your work in Mac apps first. Nothing is deleted, and you can go back here.")) return;
+  const r = await api("/api/macos27/switch", { method: "POST", body: JSON.stringify({ confirm: true, to }) }).catch(() => null);
+  if (!r || !r.ok) { toast((r && r.error) || "Couldn't switch macOS.", "bad"); return; }
+  toast(`Switching to macOS ${to}…`, "ok");
+  checkAgain(checkMacos27Build, 1000);
+};
+$("macos27-apps").onclick = async () => {
+  const r = await api("/api/macos27/apps", { method: "POST" }).catch(() => null);
+  if (!r || !r.ok) { toast((r && r.error) || "Couldn't start copying the apps.", "bad"); return; }
+  toast("Bringing your apps from macOS 26…", "ok");
+  checkAgain(checkMacos27Build, 1000);
+};
 $("macos27-license-link").onclick = (e) => { e.preventDefault(); api("/api/macos27/license", { method: "POST" }).catch(() => null); };
 $("macos27-build").onclick = async () => {
   if (!confirm("Build macOS 27?\n\nWSM downloads Apple's macOS 27.2 (27 GB) and Liberator inside macOS 26 and builds macOS 27 next to it. " +
@@ -961,7 +1114,7 @@ $("macos27-build").onclick = async () => {
   const r = await api("/api/macos27/build", { method: "POST", body: JSON.stringify({ confirm: true, license: true }) }).catch(() => null);
   if (!r || !r.ok) { toast((r && r.error) || "Couldn't start building macOS 27.", "bad"); return; }
   toast("Building macOS 27…", "ok");
-  setTimeout(checkMacos27Build, 1000);
+  checkAgain(checkMacos27Build, 1000);
 };
 
 refreshApps();
@@ -975,6 +1128,31 @@ setInterval(() => { if (!$("macos26-row").hidden || !macos27Asked) checkMacos27(
 setInterval(refreshRuntime, 2500);
 // Pick up App Store registrations even if an automatic job starts and finishes between polls.
 setInterval(refreshApps, 10000);
+// Icons that failed to load are retried on their own schedule, not only when the shelf redraws.
+setInterval(() => {
+  document.querySelectorAll("[data-icon-retry]").forEach((holder) => {
+    const img = holder.querySelector("img");
+    if (img && holder.dataset.id) retryIcon(img, `${API}/api/apps/icon?id=${encodeURIComponent(holder.dataset.id)}`, holder);
+  });
+}, 1000);
 
 // Deep link: WsmManager.exe --settings opens straight to Settings.
 if (location.hash === "#settings") setSettings(true);
+
+// Endless animations pause while the window is hidden or in the background: each animated frame
+// redraws the whole window on the GPU (#247). One-off ones (a page or tile coming in) always run, or
+// the page would stay at their first, invisible frame. Only animations paused here are resumed.
+const motionPaused = new Set();
+function syncMotion() {
+  const still = (document.hidden || !document.hasFocus()) && !document.body.classList.contains("dropping");
+  for (const a of document.getAnimations()) {
+    if (!a.effect || a.effect.getTiming().iterations !== Infinity) continue;
+    if (still && a.playState === "running") { a.pause(); motionPaused.add(a); }
+    else if (!still && motionPaused.delete(a)) a.play();
+  }
+  if (!still) motionPaused.clear();
+}
+addEventListener("focus", syncMotion); addEventListener("blur", syncMotion);
+document.addEventListener("visibilitychange", syncMotion);
+setInterval(syncMotion, 2000);   // animations that started since (a new state, a new tile)
+syncMotion();

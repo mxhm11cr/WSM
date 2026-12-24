@@ -125,6 +125,8 @@ bool png_to_ico(const std::string& png_path, const std::string& ico_path) {
     if (!in) return false;
     std::string png((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (png.size() < 24 || png.compare(1, 3, "PNG") != 0) return false;
+    // A copy cut short (the guest busy, SSH dropped) has no IEND chunk: it drew as an empty tile.
+    if (png.find("IEND", png.size() > 64 ? png.size() - 64 : 0) == std::string::npos) return false;
     auto u32 = [](uint32_t v, std::string& o) { for (int i = 0; i < 4; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF); };
     auto u16 = [](uint16_t v, std::string& o) { o += static_cast<char>(v & 0xFF); o += static_cast<char>(v >> 8); };
     std::string ico;
@@ -135,9 +137,16 @@ bool png_to_ico(const std::string& png_path, const std::string& ico_path) {
     u32(22, ico);                                        // data offset
     ico += png;
     fs::create_directories(fs::path(ico_path).parent_path());
-    std::ofstream out(ico_path, std::ios::binary | std::ios::trunc);
-    out.write(ico.data(), static_cast<std::streamsize>(ico.size()));
-    return static_cast<bool>(out);
+    // Written next to it and renamed, so WSM's window never reads half an icon.
+    {
+        std::ofstream out(ico_path + ".tmp", std::ios::binary | std::ios::trunc);
+        out.write(ico.data(), static_cast<std::streamsize>(ico.size()));
+        if (!out) return false;
+    }
+    std::error_code ec;
+    fs::rename(ico_path + ".tmp", ico_path, ec);
+    if (ec) fs::remove(ico_path + ".tmp", ec);
+    return !ec;
 }
 
 AppInstaller::AppInstaller(std::string wsm_root, RuntimeHost& runtime, WindowStreamer& streamer,
@@ -307,7 +316,7 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
             else if (line.rfind("ERROR ", 0) == 0) last_error = line.substr(6);
             else if (line.rfind("APP ", 0) == 0) {
                 auto f = split(line.substr(4), '\t');
-                if (f.size() >= 5 && !f[0].empty()) found.push_back({f[0], f[1], f[2], f[3], f[4]});
+                if (f.size() >= 5 && safe_bundle_id(f[0])) found.push_back({f[0], f[1], f[2], f[3], f[4]});
             }
         });
     if (rc != 0 || found.empty()) {
@@ -324,7 +333,13 @@ void AppInstaller::run(uint64_t, std::string path, bool open_after, bool builtin
         std::string png = root_ + "\\runtime\\apps\\icons\\" + a.id + ".png";
         std::string ico = root_ + "\\runtime\\apps\\icons\\" + a.id + ".ico";
         fs::create_directories(root_ + "\\runtime\\apps\\icons", ec);
-        if (streamer_.copy_from_guest(a.png, png)) png_to_ico(png, ico);
+        if (streamer_.copy_from_guest(a.png, png)) {
+            // An empty placeholder (#252): the icon macOS drew for the System Apps folder.
+            const std::string sys = root_ + "\\runtime\\apps\\icons\\system\\" + a.id + ".png";
+            if (fs::file_size(png, ec) < kPlaceholderIconBytes && fs::file_size(sys, ec) >= kPlaceholderIconBytes && !ec)
+                fs::copy_file(sys, png, fs::copy_options::overwrite_existing, ec);
+            png_to_ico(png, ico);
+        }
 
         AppBundleInfo info;
         info.id = a.id;

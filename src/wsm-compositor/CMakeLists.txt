@@ -12,4 +12,5 @@ target_link_libraries(wsm-compositor PUBLIC
     dxgi
     dcomp
     user32
+    imm32
 )
