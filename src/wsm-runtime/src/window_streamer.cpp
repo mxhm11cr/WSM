@@ -6,6 +6,7 @@
 #include "wsm/ssh_tools.hpp"
 #include "wsm/qmp_unix.hpp"
 #include "wsm/runtime_desktop.hpp"
+#include "wsm/runtime_password.hpp"
 #include "wsm/window_pixels.hpp"
 #include "wsm/input_batches.hpp"
 #include "wsm/window_focus.hpp"
@@ -900,6 +901,20 @@ void WindowStreamer::watch_loop() {
             const long login_limit = macos27_runtime_at(root_) ? 1800 : base_limit;
             if (age >= login_limit && (last_login_reboot == 0 || now_ms() - last_login_reboot > 600000)) {
                 last_login_reboot = now_ms();
+                // Without its automatic login macOS comes back to this window after every restart
+                // (#322, #324): write back what is missing first.
+                const AutoLogin auto_login = restore_auto_login(root_);
+                if (auto_login == AutoLogin::Restored)
+                    wsm::core::LogTo(root_, "window-stream.log", wsm::core::LogLevel::Warn, "windows")
+                        << "Automatic login was missing in macOS; it is set up again\n";
+                else if (auto_login == AutoLogin::PasswordRejected)
+                    wsm::core::LogTo(root_, "window-stream.log", wsm::core::LogLevel::Warn, "windows")
+                        << "macOS doesn't accept the password WSM saved, so automatic login may fail; set a new password in WSM's Settings\n";
+                else if (auto_login == AutoLogin::Unavailable)
+                    wsm::core::LogTo(root_, "window-stream.log", wsm::core::LogLevel::Warn, "windows")
+                        << "Automatic login couldn't be checked in macOS\n";
+                else
+                    wsm::core::LogTo(root_, "window-stream.log") << "Automatic login is set up in macOS\n";
                 wsm::core::LogTo(root_, "window-stream.log", wsm::core::LogLevel::Warn, "windows")
                     << "Runtime at the login window for " << age << " s: restarting it to log in automatically\n";
                 guest_exec("sync; sudo -n shutdown -r now", nullptr, 15000);
