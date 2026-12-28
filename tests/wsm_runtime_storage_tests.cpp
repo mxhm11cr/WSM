@@ -25,8 +25,11 @@ int main() {
     fs::create_directories(probe);
     const int probed = wsm::runtime::probe_unix_socket(probe);
     const bool probe_clean = fs::is_empty(probe);
-    fs::remove(probe);
-    if (probed != 0 || !probe_clean) { std::cerr << "probe_unix_socket: " << probed << "\n"; return 1; }
+    // A socket an earlier probe couldn't remove, in a process that had the same id, isn't a refusal.
+    std::ofstream(probe / ("wsm-probe-" + std::to_string(GetCurrentProcessId()) + ".sock")) << "left behind";
+    const int probed_again = wsm::runtime::probe_unix_socket(probe);
+    fs::remove_all(probe);
+    if (probed != 0 || !probe_clean || probed_again != 0) { std::cerr << "probe_unix_socket: " << probed << " " << probed_again << "\n"; return 1; }
     const auto parent = fs::current_path();
     const auto base = parent / ("wsm-storage-test-" + std::to_string(GetCurrentProcessId()));
     const auto root = base / "app", target = base / "data with spaces";

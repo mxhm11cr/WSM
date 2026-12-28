@@ -112,7 +112,10 @@ int probe_unix_socket(const fs::path& folder) {
     WSADATA wsa{};
     if (const int rc = WSAStartup(MAKEWORD(2, 2), &wsa); rc != 0) return rc;
     int result = 0;
-    const auto file = folder / ("wsm-probe-" + std::to_string(GetCurrentProcessId()) + ".sock");
+    // A name of its own each time: binding to one left behind can fail with the very error judged here.
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    const auto file = folder / ("wsm-probe-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(now.QuadPart) + ".sock");
     const auto name = file.u8string();
     SOCKADDR_UN addr{};
     addr.sun_family = AF_UNIX;
