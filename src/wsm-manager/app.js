@@ -496,7 +496,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); refreshShare(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -873,6 +873,23 @@ async function refreshUsbDevices() {
   } catch { list.textContent = "Couldn't list USB devices."; }
 }
 $("usb-refresh").onclick = refreshUsbDevices;
+async function refreshShare() {
+  let r;
+  try { r = await api("/api/share"); } catch { return; }
+  const b = $("share-toggle");
+  b.setAttribute("aria-pressed", String(!!r.enabled)); b.textContent = r.enabled ? "On" : "Off";
+  $("open-shared").disabled = !r.enabled;
+}
+$("share-toggle").onclick = async () => {
+  const b = $("share-toggle"); const on = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/share", { method: "POST", body: on ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change the setting.", "bad");
+  } catch { toast("Couldn't change the setting.", "bad"); }
+  b.disabled = false;
+  refreshShare();
+};
 $("open-shared").onclick = async () => {
   const r = await api("/api/fs/open", { method: "POST" });
   if (r.ok === false) toast(r.error || "Couldn't open Finder.", "bad");

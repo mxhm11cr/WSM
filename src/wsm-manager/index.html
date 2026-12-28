@@ -257,7 +257,10 @@
                 <div class="row-title">Windows drives in macOS</div>
                 <div class="row-sub">Your drives are in Finder under Windows, with Desktop, Documents and Downloads in the sidebar. Drag files from File Explorer onto a Mac app to open them.</div>
               </div>
-              <button class="btn" id="open-shared">Show in Finder</button>
+              <div style="display:flex;align-items:center;gap:14px">
+                <button class="btn" id="open-shared">Show in Finder</button>
+                <button class="btn switch" id="share-toggle" type="button" role="switch" aria-pressed="false" aria-label="Windows drives in macOS">Off</button>
+              </div>
             </div>
           </div>
         </section>
