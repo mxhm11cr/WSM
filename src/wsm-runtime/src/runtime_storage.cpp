@@ -1,4 +1,6 @@
 #include "wsm/runtime_storage.hpp"
+#include <winsock2.h>
+#include <afunix.h>
 #include <windows.h>
 #include <winioctl.h>
 #include <fstream>
@@ -99,6 +101,34 @@ std::string drive_format_message(const std::string& drive, const std::string& fo
            "NTFS drive (C: is one), or choose an NTFS folder in Setup > Storage location, then try again.";
 }
 
+std::string drive_socket_message(const std::string& drive, int error) {
+    if (error != WSAEINVAL) return {};
+    return "WSM's runtime folder is on " + drive + ", and Windows can't create the control sockets macOS needs on that drive. "
+           "Check the drive for errors, or move the WSM folder to another NTFS drive, or choose a folder on one in "
+           "Setup > Storage location, then try again.";
+}
+
+int probe_unix_socket(const fs::path& folder) {
+    WSADATA wsa{};
+    if (const int rc = WSAStartup(MAKEWORD(2, 2), &wsa); rc != 0) return rc;
+    int result = 0;
+    const auto file = folder / ("wsm-probe-" + std::to_string(GetCurrentProcessId()) + ".sock");
+    const auto name = file.u8string();
+    SOCKADDR_UN addr{};
+    addr.sun_family = AF_UNIX;
+    SOCKET s = INVALID_SOCKET;
+    if (name.size() >= sizeof(addr.sun_path)) result = WSAENAMETOOLONG;
+    else if ((s = socket(AF_UNIX, SOCK_STREAM, 0)) == INVALID_SOCKET) result = WSAGetLastError();
+    else {
+        std::memcpy(addr.sun_path, name.c_str(), name.size() + 1);
+        if (bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) result = WSAGetLastError();
+        closesocket(s);
+        DeleteFileW(file.c_str());
+    }
+    WSACleanup();
+    return result;
+}
+
 std::string runtime_drive_problem(const fs::path& root) {
     std::error_code ec;
     fs::path where = runtime_storage_path(root);
@@ -109,7 +139,8 @@ std::string runtime_drive_problem(const fs::path& root) {
     if (!GetVolumeInformationW(volume, nullptr, 0, nullptr, nullptr, nullptr, format, MAX_PATH)) return {};
     std::string drive = fs::path(volume).string();
     while (drive.size() > 2 && (drive.back() == '\\' || drive.back() == '/')) drive.pop_back();
-    return drive_format_message(drive, fs::path(format).string());
+    if (std::string bad = drive_format_message(drive, fs::path(format).string()); !bad.empty()) return bad;
+    return drive_socket_message(drive, probe_unix_socket(where));
 }
 
 bool select_runtime_storage(const fs::path& root, const fs::path& destination, std::string& error) {

@@ -15,6 +15,11 @@ std::filesystem::path runtime_storage_path(const std::filesystem::path& root);
 // the usual case.
 std::string runtime_drive_problem(const std::filesystem::path& root);
 std::string drive_format_message(const std::string& drive, const std::string& format);
+// An NTFS drive can refuse those sockets too: the same "Invalid argument" on a drive that also had a
+// pending disk check. `error` is what probe_unix_socket returned; only that refusal is judged.
+std::string drive_socket_message(const std::string& drive, int error);
+// Makes and removes a socket in `folder`: 0 when it works, otherwise the Winsock error.
+int probe_unix_socket(const std::filesystem::path& folder);
 // At startup, before anything touches them: a storage link whose folder is gone (the drive was
 // removed, reformatted or never kept the folders: #148) has its folder made again, or, where
 // that fails, is replaced by an empty local folder and the location goes back to the default.

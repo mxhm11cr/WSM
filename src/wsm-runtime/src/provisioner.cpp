@@ -1780,7 +1780,7 @@ void Provisioner::run() {
     set(ProvState::Preparing, 1, "Checking this PC");
     if (!ssh_tools_available()) { fail(ssh_tools_missing_message()); return; }
     if (!fs::exists(reims_ctl_)) { fail("WSM's runtime components are missing. Reinstall WSM."); return; }
-    // Before the download: exFAT and FAT32 can't hold the runtime (#273).
+    // Before the download: exFAT, FAT32 and drives that refuse sockets can't hold the runtime (#273).
     if (const std::string drive = wsm::runtime::runtime_drive_problem(root_); !drive.empty()) { fail(drive); return; }
     slow_ = wsm::core::runtime_emulated() ? 4 : 1;
     if (slow_ > 1)
