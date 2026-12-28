@@ -14,6 +14,22 @@ int main() {
     }
     if (!wsm::runtime::runtime_drive_problem(std::filesystem::current_path()).empty()) { std::cerr << "build folder isn't NTFS?\n"; return 1; }
     namespace fs = std::filesystem;
+    // The same refusal on an NTFS drive (WSAEINVAL). Other errors aren't judged: setup goes on as before.
+    if (wsm::runtime::drive_socket_message("E:", 10022).find("is on E:,") == std::string::npos ||
+        !wsm::runtime::drive_socket_message("E:", 0).empty() || !wsm::runtime::drive_socket_message("E:", 10013).empty() ||
+        !wsm::runtime::drive_socket_message("E:", wsm::runtime::probe_unix_socket(fs::temp_directory_path() / std::string(150, 'x'))).empty()) {
+        std::cerr << "drive_socket_message\n"; return 1;
+    }
+    // The probe works on a healthy drive and leaves nothing behind.
+    const auto probe = fs::temp_directory_path() / ("wsm-probe-test-" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(probe);
+    const int probed = wsm::runtime::probe_unix_socket(probe);
+    const bool probe_clean = fs::is_empty(probe);
+    // A socket an earlier probe couldn't remove, in a process that had the same id, isn't a refusal.
+    std::ofstream(probe / ("wsm-probe-" + std::to_string(GetCurrentProcessId()) + ".sock")) << "left behind";
+    const int probed_again = wsm::runtime::probe_unix_socket(probe);
+    fs::remove_all(probe);
+    if (probed != 0 || !probe_clean || probed_again != 0) { std::cerr << "probe_unix_socket: " << probed << " " << probed_again << "\n"; return 1; }
     const auto parent = fs::current_path();
     const auto base = parent / ("wsm-storage-test-" + std::to_string(GetCurrentProcessId()));
     const auto root = base / "app", target = base / "data with spaces";
