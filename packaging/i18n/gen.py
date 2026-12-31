@@ -1,5 +1,5 @@
 # Builds src/wsm-manager/i18n.js from the English strings, the Chinese table and one numbered
-# translation file per language (N|text, dN|pattern replacement). Every line must be there.
+# translation file per language (N|text, dN|pattern replacement, \n for a line break). Every line must be there.
 import json, sys, os
 here = os.path.dirname(os.path.abspath(__file__))
 keys = json.load(open(os.path.join(here, 'keys.json'), encoding='utf-8'))
@@ -20,7 +20,7 @@ for code, _ in langs[2:]:
     for line in open(os.path.join(here, code + '.txt'), encoding='utf-8').read().split('\n'):
         if not line: continue
         n, _, text = line.partition('|')
-        (d if n.startswith('d') else t)[int(n.lstrip('d'))] = text
+        (d if n.startswith('d') else t)[int(n.lstrip('d'))] = text.replace('\\n', '\n')
     missing = [i for i in range(base_keys) if i not in t] + ['d%d' % i for i in range(base_pats) if i not in d]
     if missing: sys.exit('%s: missing %s' % (code, missing))
     for i, r in d.items():

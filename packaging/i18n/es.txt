@@ -98,14 +98,14 @@
 97|Revisar
 98|Instalar
 99|macOS funciona sin que lo veas. Solo ves tus apps.
-100|Apps de Mac, como en casa en Windows
+100|Apps de Mac en Windows, como en casa
 101|WSM añade discretamente un entorno de macOS a este PC. Instala una app de Mac una vez y se abrirá como cualquier app de Windows.
 102|Su propia ventana
 103|Cada app en tu escritorio, nunca una pantalla de Mac.
 104|Inicio y barra de tareas
 105|Iconos en el escritorio, entradas en Inicio, anclar a la barra de tareas.
 106|Descansa cuando no se usa
-107|Se suspende cuando terminas y despierta en segundos.
+107|Se suspende cuando terminas y se activa en segundos.
 108|Empezar
 109|Elige un entorno
 110|Puedes cambiarlo más tarde en Ajustes.
@@ -131,7 +131,7 @@
 130|Al seleccionar Instalar aceptas el
 131|Contrato de licencia de software de macOS de Apple
 132|WSM descarga macOS directamente de Apple y nunca lo redistribuye.
-133|Windows Hypervisor Platform no está disponible. Actívala en Características de Windows y reinicia Windows. Si sigue sin funcionar, revisa la virtualización en la BIOS/UEFI y que el hipervisor de Windows pueda iniciarse.
+133|La Plataforma de hipervisor de Windows no está disponible. Actívala en Características de Windows y reinicia Windows. Si sigue sin funcionar, revisa la virtualización en la BIOS/UEFI y que el hipervisor de Windows pueda iniciarse.
 134|Comprobar de nuevo
 135|Instalando el entorno de macOS
 136|Puedes cerrar esta ventana. La instalación continúa en segundo plano.
@@ -185,6 +185,238 @@
 184|Listo · 
 185|Instalar la app
 186|Idioma
+189|General
+190|Cómo se inicia WSM y dónde aparecen tus apps de Mac.
+191|macOS
+192|Tu Mac, su versión y su almacenamiento.
+193|Modo Mac
+194|Usa macOS como un Mac: todo su escritorio en una ventana.
+195|Rendimiento
+196|Memoria, procesador, tamaño de pantalla y gráficos para macOS.
+197|Dispositivos y archivos
+198|iPhone, iPad, Bluetooth y tus archivos de Windows.
+199|La contraseña que piden las apps de Mac.
+200|Actualizaciones
+201|Mantén WSM al día.
+202|Ayuda
+203|Informes y reparaciones para cuando algo no funciona.
+204|Secciones de ajustes
+205|Aplicaciones del sistema
+206|Inicia WSM y macOS al iniciar sesión.
+207|Carpeta en el menú Inicio
+208|Pone las apps de Mac en una carpeta "WSM Apps". La búsqueda las encuentra igualmente.
+209|Liberar memoria en reposo
+210|Apaga macOS 10 minutos después de cerrar la última app de Mac, en lugar de suspenderlo. La siguiente app tarda más en abrirse.
+211|Tamaño de las apps de Mac
+212|El tamaño con el que se ven las apps de Mac y su texto. Automático sigue a Windows.
+213|Automático
+214|Muestra todo el escritorio de macOS, con su barra de menús, el Dock y los iconos, en una sola ventana, en lugar de dar a cada app de Mac su propia ventana de Windows.
+215|Escritorio del Mac
+216|Vuelve a mostrar la ventana del escritorio del Mac después de cerrarla. Abrir una app de Mac también lo hace.
+217|Pantalla completa
+218|F11 o Alt+Enter cambia el escritorio del Mac entre ventana y pantalla completa.
+219|Cerrar la ventana
+220|Cerrarla solo oculta el escritorio: tus apps de Mac siguen en marcha y macOS descansa cuando no hay nada abierto.
+221|Tamaño de pantalla
+222|El tamaño del escritorio se elige en Ajustes > Rendimiento > Pantalla del Mac. Con el tamaño de pantalla de este PC, llena el monitor sin barras negras.
+223|macOS 27
+224|Experimental
+225|Usa Liberator, gratuito para uso no comercial:
+226|lee su licencia
+227|Crear macOS 27
+228|Crea macOS 27 junto a este macOS 26. Tarda horas; macOS se reinicia varias veces.
+229|Volver a macOS 26
+230|Volver a la 26
+231|Apps de macOS 26
+232|Traer apps
+233|Copia desde macOS 26 las apps que macOS 27 aún no tiene, con sus ajustes.
+234|macOS 26
+235|Eliminar macOS 26
+236|Elimina macOS 26, a partir del cual se creó macOS 27. Recuperación se conserva.
+237|Reparar macOS
+238|Vuelve a instalar macOS. Los archivos de tus carpetas de Windows se conservan.
+239|Memoria y procesador
+240|Más memoria y más núcleos ayudan a las apps grandes, como Xcode.
+241|Núcleos de CPU
+242|Memoria para macOS
+243|Núcleos de CPU para macOS
+244|Aplicar
+245|Pantalla del Mac
+246|El tamaño de la pantalla de macOS. Las ventanas del Mac no pueden superarlo.
+247|Tamaño
+248|Tamaño de la pantalla del Mac
+249|Gráficos
+250|Usar gráficos compatibles
+251|iPhone, iPad y Bluetooth
+252|Un iPhone o iPad se conecta solo a macOS, así que Finder y Xcode lo ven. Desconectar lo devuelve a Windows hasta que lo desenchufes. Aquí también se puede conectar un adaptador Bluetooth USB (Broadcom).
+253|Unidades de Windows en macOS
+254|Tus unidades están en Finder, en "Windows", con Escritorio, Documentos y Descargas en la barra lateral. Arrastra archivos del Explorador de archivos a una app de Mac para abrirlos.
+255|Mostrar en Finder
+256|Aún no hay contraseña
+257|macOS recibe su contraseña mientras WSM lo configura. Cuando macOS esté instalado, podrás verla y cambiarla aquí.
+258|Escríbela cuando una app de Mac te pida la contraseña.
+259|De 8 a 128 caracteres imprimibles estándar.
+260|Busca actualizaciones una vez al día.
+261|Buscar ahora
+262|Instalar actualizaciones automáticamente
+263|Solo mientras macOS está apagado. macOS, tus apps y tus ajustes se conservan.
+264|Recoge registros sin tu nombre de usuario ni rutas de archivos.
+265|Finder
+266|Mensajes
+267|Terminal
+268|Monitor de Actividad
+269|Calculadora
+270|Calendario
+271|Notas
+272|Recordatorios
+273|Vista Previa
+274|Fotos
+275|Música
+276|Mail
+277|Mapas
+278|Tiempo
+279|Reloj
+280|Contactos
+281|Atajos
+282|Freeform
+283|Notas Adhesivas
+284|Catálogo Tipográfico
+285|Editor de Scripts
+286|Información del Sistema
+287|Captura de Pantalla
+288|Automator
+289|Podcasts
+290|TV
+291|Libros
+292|Contraseñas
+293|Photo Booth
+294|Notas de Voz
+295|Bolsa
+296|Ajedrez
+297|Diccionario
+298|La configuración de macOS necesita atención · guarda un informe de diagnóstico en Ajustes
+299|App
+300|¿Apagar macOS? Las apps de Mac abiertas se cerrarán.
+301|No se pudieron cambiar los recursos del entorno.
+302|¿Reiniciar macOS ahora para usar los nuevos recursos? Las apps de Mac abiertas se cerrarán.
+303|macOS se está reiniciando con los nuevos recursos.
+304|Guardado. Los nuevos recursos se aplican la próxima vez que se inicie macOS.
+305|Guardado.
+306|1920 × 1080 (predeterminado)
+307|3840 × 2160 — nítido (Retina) en pantallas 4K
+308|3840 × 2400 (16:10) — nítido (Retina)
+309| — igual que la pantalla de este PC
+310|El tamaño de la pantalla de macOS: las ventanas del Mac no pueden superarlo.
+311|Los tamaños más grandes usan más GPU y CPU mientras hay apps abiertas.
+312|No se pudo cambiar el tamaño de la pantalla del Mac.
+313|¿Reiniciar macOS ahora para usar el nuevo tamaño de pantalla? Las apps de Mac abiertas se cerrarán.
+314|macOS se está reiniciando con el nuevo tamaño de pantalla.
+315|Guardado. El nuevo tamaño de pantalla se aplica la próxima vez que se inicie macOS.
+316|Aceleración por GPU.
+317|macOS 27 la necesita.
+318|Si las ventanas del Mac se quedan en negro, los gráficos compatibles las dibujan sin la GPU (más lento, sin 3D).
+319|La GPU dejó de dibujar hoy y WSM reinició macOS.
+320|La GPU dejó de dibujar hoy y WSM reinició macOS; si vuelve a ocurrir, WSM pasará a los gráficos compatibles.
+321|Gráficos compatibles: todas las apps se ven, pero sin aceleración por GPU (más lento, sin 3D ni WebGL).
+322|WSM los activó porque la GPU dejó de dibujar dos veces.
+323|WSM los activó porque a esta GPU le faltan funciones de Vulkan que necesita la aceleración por GPU de WSM.
+324|Usar aceleración por GPU
+325|¿Cambiar a gráficos compatibles?\n\nmacOS se reinicia y las apps de Mac abiertas se cierran. Las apps se dibujan sin la GPU: van más lentas, y puede que no se vean el 3D, los mapas ni WebGL.
+326|¿Volver a activar la aceleración por GPU?\n\nmacOS se reinicia y las apps de Mac abiertas se cierran.
+327|No se pudieron cambiar los gráficos.
+328|Los gráficos compatibles están activados.
+329|La aceleración por GPU está activada.
+330|Actualizando
+331|Buscando actualizaciones…
+332|Buscando
+333|Se instala con winget.
+334|No se pudo iniciar la actualización.
+335|Instalando la actualización. WSM se vuelve a abrir cuando termine.
+336|No se pudo cambiar el ajuste de actualizaciones.
+337|El tamaño con el que se ven las apps de Mac y su texto. Automático usa la escala de pantalla de Windows.
+338|No se pudo cambiar el tamaño.
+339|No se pudo cambiar el ajuste.
+340|Las apps de Mac se están moviendo a la carpeta WSM Apps.
+341|Las apps de Mac vuelven junto a las apps de Windows.
+342|macOS ahora se abre como una sola ventana de escritorio.
+343|Las apps de Mac vuelven a abrirse en sus propias ventanas.
+344|No se pudo abrir el escritorio de macOS.
+345|Recomendado en este PC: apaga macOS 10 minutos después de cerrar la última app de Mac, en lugar de suspenderlo. Devuelve su memoria a Windows; la siguiente app tarda más en abrirse.
+346|No se encontró ningún iPhone, iPad ni adaptador Bluetooth USB.
+347|Adaptador Bluetooth
+348|iPhone o iPad
+349|Dispositivo Apple
+350|en macOS
+351|No se pudo abrir Finder.
+352|Eliminando macOS 26… Tarda unos minutos.
+353|macOS 27 se creó a partir de macOS 26, que sigue en el disco.
+354|Se queda: este entorno no puede iniciar Recuperación sin él.
+355|¿Eliminar macOS 26?\n\nSe eliminan los archivos que guardaste en macOS 26, y no podrás volver a macOS 26 sin reinstalarlo. macOS 27, sus apps y sus archivos se conservan, y Recuperación también.
+356|No se pudo empezar a eliminar macOS 26.
+357|Eliminando macOS 26…
+358|Puedes cerrar esta ventana; WSM continúa.
+359|macOS 27 ya está creado y se inicia solo.
+360|Mientras tanto, vuelve a macOS 26 más abajo para seguir trabajando.
+361|macOS 26 sigue funcionando.
+362|Reintentar continúa desde este paso.
+363|Experimental. Crea macOS 27 junto a este macOS 26: unos 30 GB de descarga, 100 GB de espacio libre y unas horas. macOS 26 se queda hasta que lo elimines.
+364|Cambiar a macOS 27
+365|Cambiar a la 27
+366|Este Mac vuelve a usar macOS 26. macOS 27, sus apps y sus archivos siguen en el disco.
+367|Más rápido, y el indicado para Xcode. macOS 27, sus apps y sus archivos se conservan, así que puedes volver a cambiar.
+368|macOS 26 está en el disco, pero este entorno se creó antes de que WSM guardara sus archivos de arranque, así que WSM no puede iniciarlo.
+369|macOS 26 se eliminó de este entorno. Para volver hace falta instalar macOS 26 de nuevo.
+370|Trayendo tus apps de macOS 26…
+371|WSM copia las apps que tenías en macOS 26, con sus ajustes, cuando macOS 27 se haya iniciado.
+372|macOS 27 tiene todas las apps que tenías en macOS 26.
+373|Se copió 1 app en macOS 27. Puede que tengas que volver a iniciar sesión en ella.
+374|¿Volver a macOS 26?\n\nmacOS se reinicia, así que guarda antes tu trabajo en las apps de Mac. Tu macOS 26 está como lo dejaste: las apps y los archivos que añadiste en macOS 27 se quedan en macOS 27. No se elimina nada, y puedes volver a cambiar aquí.\n\nSi macOS 26 no se inicia, WSM vuelve a macOS 27 por sí solo.
+375|¿Cambiar a macOS 27?\n\nmacOS se reinicia, así que guarda antes tu trabajo en las apps de Mac. No se elimina nada, y puedes volver atrás aquí.
+376|No se pudo cambiar de macOS.
+377|No se pudo empezar a copiar las apps.
+378|¿Crear macOS 27?\n\nWSM descarga macOS 27.2 de Apple (27 GB) y Liberator dentro de macOS 26, y crea macOS 27 a su lado. Tarda unas horas; macOS se reinicia varias veces y, mientras tanto, las apps de Mac van lentas. macOS 27 necesita aceleración por GPU.\n\nmacOS 26 y sus archivos se conservan. Si el proceso se detiene, macOS 26 sigue funcionando.
+379|Liberator es obra de nullmoth y es gratuito solo para uso no comercial (PolyForm Noncommercial License 1.0.0). WSM lo descarga de su versión oficial y lo comprueba.\n\n¿Aceptas la licencia de Liberator?
+380|No se pudo empezar a crear macOS 27.
+381|Creando macOS 27…
+382|Unidad
+383|SSD NVMe (rápido)
+384|SSD (rápido)
+385|Disco duro (lento)
+386|Unidad USB (lenta)
+387|Elegir ubicación de almacenamiento…
+388|Usar la ubicación predeterminada
+389|Usar un instalador que ya tengo…
+390|Abrir un entorno existente…
+391|Un instalador sin conexión de macOS que WSM descargó antes, en este PC o en otro
+392|Un entorno de macOS que WSM creó antes: traído de otro PC o unidad, o una copia de seguridad
+393|WSM no pudo cambiar su ubicación de almacenamiento.
+394|Un SSD con suficiente espacio libre hace que la configuración y macOS vayan mucho más rápido.
+395|Este PC tiene un procesador ARM. Windows no puede ejecutar directamente en él macOS para Intel, así que WSM emula el procesador: la configuración tarda varias horas y las apps van varias veces más lentas que en un PC con Intel o AMD.
+396|Teclado de Mac
+397|Ctrl, Alt y la tecla Windows funcionan como Control, Opción y Comando, y los atajos como Alt+Tab van a macOS mientras hay una ventana del Mac activa. VoiceOver lo necesita. Pulsa solo la tecla Ctrl derecha para devolver los atajos a Windows.
+398|Portapapeles compartido
+399|El texto que copias en Windows se puede pegar en las apps de Mac, y al revés.
+400|Qué puede ver macOS
+401|El resto de este PC queda fuera del alcance de las apps de Mac. Los archivos que arrastras a una app de Mac se copian si su carpeta no está compartida.
+402|Todas las unidades
+403|Carpetas seleccionadas
+404|Carpetas compartidas
+405|Elige una carpeta o una unidad completa.
+406|Añadir carpeta…
+407|Solo lectura
+408|Las apps de Mac pueden abrir tus archivos de Windows, pero no cambiarlos ni eliminarlos.
+409|Aún no hay carpetas: macOS no ve ninguno de tus archivos de Windows.
+410|Las ventanas del Mac ahora usan el teclado de Mac.
+411|Ctrl vuelve a funcionar como Comando.
+412|El portapapeles se comparte con macOS.
+413|El portapapeles ya no se comparte.
+414|Quitar
+415|Abrir las apps de Mac en
+416|Para PC con más de una pantalla. Las ventanas de una pantalla que desconectas pasan a otra que sigue conectada.
+417|Pantalla con el puntero
+418|Pantalla principal
+419|Donde estaban la última vez
+420|Guardado. Se aplica a la próxima app que abras.
 d0|Almacenamiento del entorno: $1
 d1|Añadir $1 a tus apps
 d2|$1 no se pudo abrir.
@@ -192,10 +424,45 @@ d3|No se pudo añadir $1.
 d4|No se pudo instalar $1.
 d5|$1 desinstalada.
 d6|$1 se añadió a tus apps.
-d7|$1 está instalada y abriéndose.
-d8|Listo · $1 abiertas
+d7|$1 se instaló y se está abriendo.
+d8|Listo · abiertas: $1
 d9|Instalando el entorno · $1%
 d10|Unos $1
 d11|Informe guardado en $1
 d12|$1 apps
+d13|$1 (predeterminado)
+d14|$1 (predeterminado)
+d15|Este PC tiene $1 GB de memoria y $2 núcleos lógicos. Más memoria y más núcleos ayudan a las apps grandes, como Xcode; macOS solo los usa mientras está en marcha.
+d16|La pantalla de este PC es de $1.
+d17|Aceleración por GPU con $1.
+d18|Instalando WSM $1… WSM se cierra y se vuelve a abrir.
+d19|WSM $1 está disponible.
+d20|Actualizar a $1
+d21|Al día. Última comprobación: $1
+d22|¿Instalar WSM $1 ahora? macOS se apaga y WSM se cierra durante la actualización. Guarda antes tu trabajo en las apps de Mac.
+d23|El tamaño con el que se ven las apps de Mac y su texto. Automático usa la escala de pantalla de Windows ($1% en este PC).
+d24|$1 no se abrió.
+d25|$1 GB en uso de $2 GB
+d26|Hasta $1 GB mientras haya apps de Mac abiertas
+d27|El entorno está en un disco duro ($1). Las apps de Mac arrancan mucho más rápido desde un SSD.
+d28|El entorno está en $1 ($2).
+d29|El entorno está en $1.
+d30|Eliminado. WSM devuelve los $1 GB a Windows la próxima vez que no haya ninguna app de Mac abierta.
+d31|macOS 27 se creó a partir de macOS 26, que sigue en el disco y ocupa $1 GB.
+d32|Creando macOS 27, paso $1 de $2: $3…
+d33|El proceso se detuvo en "$1": $2
+d34|$1… Tarda unos minutos.
+d35|Trayendo tus apps de macOS 26: $1…
+d36|No se pudieron copiar las apps: $1
+d37|Se copiaron $1 apps en macOS 27. Puede que tengas que volver a iniciar sesión en ellas.
+d38|No hay espacio suficiente para: $1.
+d39|No se pudieron copiar: $1.
+d40|Cambiando a macOS $1…
+d41|Unos $1 en $2 durante la configuración, unos 20 GB después
+d42|Tarda unos $1 minutos. Mientras tanto, sigue usando tu PC; mantenlo enchufado y sin suspender.
+d43|$1 es una unidad USB. En ella, la configuración tarda más o menos el doble, y después las apps de Mac se abren bastante más despacio.
+d44|$1 es un disco duro. En él, la configuración tarda más o menos el doble, y después las apps de Mac se abren bastante más despacio.
+d45|$1 es un SSD NVMe con $2 libres: elige una carpeta en él con "Elegir ubicación de almacenamiento…" para la configuración más rápida.
+d46|$1 es un SSD con $2 libres: elige una carpeta en él con "Elegir ubicación de almacenamiento…" para la configuración más rápida.
+d47|La configuración necesita unos $2 y en $1 solo hay $3 libres. Libera espacio o elige otra ubicación de almacenamiento.
 d48|Las apps de Mac están en un disco duro ($1), así que arrancarán despacio. En un SSD arrancan en segundos.

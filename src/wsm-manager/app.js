@@ -631,7 +631,7 @@ async function refreshDisplay() {
   const sizes = [...extra.map((v) => [v, v.replace("x", " × ")]), ...DISPLAY_SIZES];
   sizes.forEach(([v, label]) => {
     const o = document.createElement("option"); o.value = v;
-    o.textContent = label + (screens.includes(v) ? T(" — same as this PC's screen") : "");
+    o.textContent = T(label) + (screens.includes(v) ? T(" — same as this PC's screen") : "");
     sel.appendChild(o);
   });
   sel.value = d.resolution;
