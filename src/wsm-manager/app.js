@@ -497,7 +497,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); refreshOpenOn(); refreshMacKeyboard(); refreshClipboard(); refreshShare(); }
+  if (open) { $("close-settings").focus(); window.WsmAppearance?.refresh(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshDesktopMode(); refreshStartMenuFolder(); refreshUiScale(); refreshOpenOn(); refreshMacKeyboard(); refreshClipboard(); refreshShare(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";

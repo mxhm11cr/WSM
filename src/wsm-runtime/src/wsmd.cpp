@@ -44,6 +44,7 @@
 #include <tlhelp32.h>
 #include <dbghelp.h>
 #include "wsm/service_port.hpp"
+#include "wsm/manager_window.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -1861,6 +1862,28 @@ int main() {
                 if (ok && enabled) { std::ofstream f(auto_start_file); ok = static_cast<bool>(f); }
                 else if (ok) { std::filesystem::remove(auto_start_file, ec); ok = !ec; }
                 if (!ok && enabled) configure_startup(false);
+                resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+            }
+        } else if (method == "GET" && path == "/api/settings/appearance") {
+            const auto theme_mode = wsm::runtime::read_manager_theme_mode(wsm_root);
+            const bool system_light = wsm::runtime::read_windows_apps_use_light_theme();
+            const auto zoom_setting = wsm::runtime::read_manager_zoom_setting(wsm_root);
+            MONITORINFO mi{}; mi.cbSize = sizeof(mi);
+            RECT work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+            if (HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY); mon && GetMonitorInfoW(mon, &mi)) {
+                work = mi.rcWork;
+            }
+            resp = http_response(200, "OK", wsm::runtime::format_appearance_json(
+                theme_mode, system_light, zoom_setting,
+                work.right - work.left, work.bottom - work.top, GetDpiForSystem()));
+        } else if (method == "POST" && path == "/api/settings/appearance") {
+            wsm::runtime::AppearancePatch patch{};
+            if (!wsm::runtime::parse_appearance_patch(extract_http_body(req), patch)) {
+                resp = http_response(400, "Bad Request", "{\"ok\":false,\"error\":\"Choose a valid theme (auto, light, dark) or zoom (auto, 75-200).\"}");
+            } else {
+                bool ok = true;
+                if (patch.has_theme) ok = wsm::runtime::write_manager_theme_mode(wsm_root, patch.theme) && ok;
+                if (patch.has_zoom) ok = wsm::runtime::write_manager_zoom_setting(wsm_root, patch.zoom) && ok;
                 resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error", ok ? "{\"ok\":true}" : "{\"ok\":false}");
             }
         } else if (method == "GET" && path == "/api/settings/ui-scale") {

@@ -81,3 +81,5 @@ runtime/config/auto-update
 runtime/config/ui-scale
 runtime/config/idle-shutdown
 runtime/config/installer-path.txt
+runtime/config/manager-theme
+runtime/config/manager-zoom
