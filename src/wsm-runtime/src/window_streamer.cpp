@@ -1,6 +1,7 @@
 #include "wsm/child_processes.hpp"
 #include "wsm/event_log.hpp"
 #include "wsm/window_streamer.hpp"
+#include "wsm/window_filter.hpp"
 #include "wsm/window_reporter_pipe.hpp"
 #include "wsm/setup_assistant.hpp"
 #include "wsm/ssh_private_key.hpp"
@@ -129,13 +130,29 @@ var skip = {"Window Server":1,"Dock":1,"SystemUIServer":1,"Control Center":1,"Sp
   "Notification Center":1,"NotificationCenter":1,"WindowManager":1,"Wallpaper":1,"loginwindow":1,
   "TextInputMenuAgent":1,"TextInputSwitcher":1,"universalAccessAuthWarn":1,"CursorUIViewService":1,
   "KeyboardSetupAssistant":1,"Installer Progress":1};
-var bundles = {};
-function bid(pid) {
-  if (bundles[pid] !== undefined) return bundles[pid];
+// kCGWindowOwnerName is localized on non-English macOS (for example Notification Center, Dock,
+// Control Center, Spotlight, and Wallpaper), so also match system chrome by locale-independent
+// bundle identifier and executable name.
+var skipBundle = {"com.apple.dock":1,"com.apple.systemuiserver":1,"com.apple.controlcenter":1,
+  "com.apple.spotlight":1,"com.apple.notificationcenterui":1,"com.apple.windowmanager":1,
+  "com.apple.wallpaper.agent":1,"com.apple.loginwindow":1,"com.apple.textinputmenuagent":1,
+  "com.apple.textinputswitcher":1,"com.apple.universalaccessauthwarn":1,
+  "com.apple.textinputui.xpc.cursoruiviewservice":1,"com.apple.keyboardsetupassistant":1,
+  "com.apple.installer-progress":1};
+var skipExe = {"Dock":1,"SystemUIServer":1,"ControlCenter":1,"Spotlight":1,"NotificationCenter":1,
+  "WindowManager":1,"WallpaperAgent":1,"Wallpaper":1,"loginwindow":1,"TextInputMenuAgent":1,
+  "TextInputSwitcher":1,"universalAccessAuthWarn":1,"CursorUIViewService":1,
+  "KeyboardSetupAssistant":1,"Installer Progress":1};
+var procMeta = {};
+function appMeta(pid) {
+  if (procMeta[pid] !== undefined) return procMeta[pid];
   var a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
   var b = (a && a.bundleIdentifier && !a.bundleIdentifier.isNil()) ? ObjC.unwrap(a.bundleIdentifier) : "";
-  if (a && a.executableURL && !a.executableURL.isNil() && ObjC.unwrap(a.executableURL.lastPathComponent) === "talagentd") b = "__WSM_RESTORE_PLACEHOLDER__";
-  if (b) bundles[pid] = b; return b;
+  var e = (a && a.executableURL && !a.executableURL.isNil()) ? ObjC.unwrap(a.executableURL.lastPathComponent) : "";
+  if (e === "talagentd") b = "__WSM_RESTORE_PLACEHOLDER__";
+  var m = {b: b, e: e};
+  if (b || skipExe[e]) procMeta[pid] = m;
+  return m;
 }
 var last = "", n = 0, lastSetup = null, iter = 0;
 // The pasteboard's changeCount never changes in this process (no run loop takes its
@@ -159,16 +176,18 @@ while (true) {
   var r = [], setup = false;
   for (var i = l.length - 1; i >= 0; i--) {   // back to front
     var w = l[i], L = w.kCGWindowLayer, o = w.kCGWindowOwnerName || "";
-    if (L >= 0 && L < 500 && w.kCGWindowAlpha !== 0 &&
-        (o === "Setup Assistant" || o === "SetupAssistantSpringboard")) setup = true;
+    if (L < 0 || L >= 500 || w.kCGWindowAlpha === 0) continue;
+    if (o === "Setup Assistant" || o === "SetupAssistantSpringboard") setup = true;
     // App windows, panels and menus (up to 101); never macOS's own overlays above that (the
     // first-login "Installer Progress" Apple logo is at 993-996 and covers the whole screen).
-    if (L < 0 || L >= 500 || L == 20 || L == 24 || L == 25) continue;
-    if (skip[o] || w.kCGWindowAlpha === 0 || (L >= 20 && w.kCGWindowAlpha < 0.95)) continue;
+    if (L == 20 || L == 24 || L == 25) continue;
+    if (skip[o] || (L >= 20 && w.kCGWindowAlpha < 0.95)) continue;
+    var m = appMeta(w.kCGWindowOwnerPID), bundle = m.b, bl = bundle.toLowerCase(), exe = m.e;
+    if (bl === "com.apple.setupassistant" || exe === "Setup Assistant" || exe === "SetupAssistantSpringboard") setup = true;
+    if (skipBundle[bl] || bl.indexOf("com.apple.wallpaper.") === 0 || skipExe[exe]) continue;
     var b = w.kCGWindowBounds;
     if (b.Width < 24 || b.Height < 16) continue;
     if (b.Width > 2 * f.size.width || b.Height > 2 * f.size.height) continue;   // backdrops, not windows
-    var bundle = bid(w.kCGWindowOwnerPID);
     if (bundle === "__WSM_RESTORE_PLACEHOLDER__") continue; // frozen session previews are not app windows
     r.push([w.kCGWindowNumber, w.kCGWindowOwnerPID, L, Math.round(b.X), Math.round(b.Y),
             Math.round(b.Width), Math.round(b.Height), o.replace(/[|;]/g, " "), bundle].join("|"));
@@ -1281,6 +1300,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
         g.x = std::stoi(f[3]); g.y = std::stoi(f[4]);
         g.w = std::stoi(f[5]); g.h = std::stoi(f[6]);
         g.owner = f[7]; g.bundle = f.size() > 8 ? f[8] : "";
+        if (is_system_chrome_window(g.owner, g.bundle)) continue;
         g.z = static_cast<int>(seen.size());   // list is back to front
         {
             // Started hidden by prewarm_apps and not opened yet: not on the Windows desktop.
