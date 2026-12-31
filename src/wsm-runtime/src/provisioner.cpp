@@ -51,17 +51,9 @@ std::string esc(const std::string& s) {
     return o;
 }
 
-// Colour-coded result channel. Recovery has no network and no shared disk, so a command's
-// outcome is reported by painting Terminal's window green (success) or red (failure), which
-// the host reads from a QMP screendump. Robust across fonts, languages and resolutions.
-// Typed before every Recovery command (Terminal may have been reopened), so kept short: each
-// character is a keystroke through the virtual USB keyboard.
-constexpr const char* kColourFns =
-    "F(){ printf \"\\033[$1m\\033[2J\\033[3J\\033[H\";i=0;while [ $i -lt 40 ];do printf '%130s\\n' '';i=$((i+1));done;printf '\\033[0m';};"
-    "G(){ F 42;};R(){ F 41;};";
-
 // Garbled (magenta): the typed command never ran because keystrokes were lost and Bash
-// couldn't parse what arrived (#170); it is typed again, slower.
+// couldn't parse what arrived (#170), or a script's checksum didn't match (#346); it is typed
+// again, slower.
 enum class Verdict { None, Green, Red, Garbled };
 std::string read_all(const std::string& path);
 
@@ -433,16 +425,7 @@ static Verdict read_verdict(const std::vector<uint8_t>& px, int w, int h) {
 
 bool Provisioner::guest_shell(const std::string& cmd, const std::string& failure_log) {
     wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
-    // Paint neutral first so a stale green from a previous command can't be misread.
-    const std::string failure = failure_log.empty() ? "R" :
-        "{ R; printf '\\033[H'; tail -n 20 '" + failure_log + "'; }";
-    // Bash parses the whole line, subshell included, before it runs any of it, so WSM_RAN is set only
-    // when every keystroke arrived well enough to parse. The check typed after it paints
-    // magenta when it wasn't: setup retypes the command slower instead of waiting out the
-    // timeout for a verdict that never comes (#170). The check waits in the terminal's input
-    // until the command ends, so the command reads /dev/null rather than the terminal.
-    std::string line = std::string(kColourFns) + " printf '\\033[0m'; printf '\\033[2J\\033[3J\\033[H'; WSM_RAN=1 &&\n( " +
-                       cmd + "\n) </dev/null && G || " + failure + "\n[ -n \"$WSM_RAN\" ] || F 45";
+    const std::string line = recovery_command_line(cmd, failure_log);
     log("guest$ " + cmd);
     // Keystrokes reach the guest after type_ascii_text returns, so the previous command's green
     // could still be on screen when the next verdict is read, and pass a command that hadn't
@@ -833,6 +816,7 @@ bool Provisioner::step_install() {
             snap_.detail = "Preparing the local installer; " + std::to_string(t / 60) + " min elapsed. Your downloaded installer is kept.";
         });
     if (!copied) { fail("WSM couldn't send the installer copy command. Save a diagnostic report."); return false; }
+    if (*copied == Verdict::Garbled) { fail("WSM's typing into the macOS installer kept arriving garbled. Save a diagnostic report."); return false; }
     if (*copied != Verdict::Green) { fail("The macOS installer couldn't be copied to the disk."); return false; }
 
     // License acceptance was given explicitly by the user in the setup wizard (recorded in

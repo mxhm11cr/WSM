@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 bool run(const fs::path& bash, const fs::path& script) {
@@ -40,6 +41,27 @@ int main(int argc, char** argv) {
     bad.erase(first, 1);
     write_harness(bad);
     if (run(argv[1], harness) || fs::exists(marker) || fs::file_size(error_log) == 0) return 5;
+    // The colour the typed line paints, which is all the host sees: garbled text has to be told apart
+    // from a command that failed, or setup stops instead of typing it again (#320, #346).
+    const auto screen = base / "screen.txt";
+    auto painted = [&](const std::string& send, const std::string& then) {
+        const auto log = error_log.generic_string();
+        const auto line = wsm::runtime::recovery_command_line("(\n:  &&\n" + send + " &&\n" + then + "\n) > " +
+            wsm::runtime::guest_shell_quote(log) + " 2>&1", log);
+        std::ofstream(harness, std::ios::binary) << "exec > " << wsm::runtime::guest_shell_quote(screen.generic_string()) << "\n" << line << "\n";
+        run(argv[1], harness);
+        std::ifstream in(screen, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        std::string colours;
+        for (const char* c : {"42", "41", "45"}) if (text.find(std::string("\033[") + c + "m") != std::string::npos) colours += c;
+        return colours;
+    };
+    if (painted(transfer, "true") != "42") return 7;
+    if (painted(transfer, "false") != "41") return 8;         // arrived intact, then really failed
+    auto wrong = transfer;
+    wrong[first] = wrong[first] == 'A' ? 'B' : 'A';
+    if (painted(wrong, "true") != "45") return 9;
+    if (painted(bad, "true") != "45") return 10;              // a lost character
     if (base.parent_path() != fs::current_path() || base.filename().string().rfind("wsm-transfer-test-", 0) != 0) return 6;
     fs::remove_all(base);
     std::cout << "PASS: long script transferred exactly; corrupt/truncated input never executes; preparation errors captured\n";

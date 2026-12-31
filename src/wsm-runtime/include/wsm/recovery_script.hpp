@@ -16,6 +16,36 @@ inline uint32_t recovery_script_cksum(const std::string& text) {
     return ~crc;
 }
 
+// Exit status of a transfer whose text arrived different from what was typed: nothing of it ran.
+inline constexpr int kTransferGarbledStatus = 87;
+
+// Colour-coded result channel. Recovery has no network and no shared disk, so a command's
+// outcome is reported by painting Terminal's window green (success) or red (failure), which
+// the host reads from a QMP screendump. Robust across fonts, languages and resolutions.
+// Typed before every Recovery command (Terminal may have been reopened), so kept short: each
+// character is a keystroke through the virtual USB keyboard.
+inline constexpr const char* kColourFns =
+    "F(){ printf \"\\033[$1m\\033[2J\\033[3J\\033[H\";i=0;while [ $i -lt 40 ];do printf '%130s\\n' '';i=$((i+1));done;printf '\\033[0m';};"
+    "G(){ F 42;};R(){ F 41;};";
+
+// What is typed to run `cmd` and paint its verdict: green, red, or magenta when the text
+// arrived garbled and the command never ran.
+inline std::string recovery_command_line(const std::string& cmd, const std::string& failure_log) {
+    // Paint neutral first so a stale green from a previous command can't be misread.
+    const std::string failure = failure_log.empty() ? "R" :
+        "{ R; printf '\\033[H'; tail -n 20 '" + failure_log + "'; }";
+    // Bash parses the whole line, subshell included, before it runs any of it, so WSM_RAN is set only
+    // when every keystroke arrived well enough to parse. The check typed after it paints
+    // magenta when it wasn't: setup retypes the command slower instead of waiting out the
+    // timeout for a verdict that never comes (#170). The check waits in the terminal's input
+    // until the command ends, so the command reads /dev/null rather than the terminal.
+    // A wrong character inside quotes still parses: the script transfer finds it by its checksum,
+    // and that is magenta too, not a failed command (#320, #346).
+    return std::string(kColourFns) + " printf '\\033[0m'; printf '\\033[2J\\033[3J\\033[H'; WSM_RAN=1 &&\n( " +
+           cmd + "\n) </dev/null && G || if [ $? = " + std::to_string(kTransferGarbledStatus) + " ]; then F 45; else " + failure +
+           "; fi\n[ -n \"$WSM_RAN\" ] || F 45";
+}
+
 // Uses only Bash 3.2 builtins: Recovery may omit both base64 and cksum executables.
 // Keep physical input lines short and verify POSIX CRC/length before execution.
 inline std::string recovery_script_transfer(const std::string& script, const std::string& path) {
@@ -45,7 +75,8 @@ inline std::string recovery_script_transfer(const std::string& script, const std
     command += ":\n} > " + destination + " &&\n";
     command += "set -- $(wsm_crc < " + destination + ") &&\n";
     command += "[ \"$1:$2\" = \"" + std::to_string(recovery_script_cksum(script)) + ":" + std::to_string(script.size()) + "\" ] || "
-               "{ echo 'Recovery script transfer verification failed; no installer commands were executed.' >&2; false; }";
+               "{ echo 'Recovery script transfer verification failed; no installer commands were executed.' >&2; exit " +
+               std::to_string(kTransferGarbledStatus) + "; }";
     return command;
 }
 }
