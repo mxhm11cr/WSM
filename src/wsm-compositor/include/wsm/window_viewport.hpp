@@ -18,4 +18,19 @@ inline bool viewport_point(WindowViewport view, int source_w, int source_h, int&
     y = std::clamp(static_cast<int>(std::floor((y - view.y) * source_h / view.height)), 0, source_h - 1);
     return inside;
 }
+inline void runtime_point_to_client(int client_w, int client_h, int source_w, int source_h,
+                                    bool fullscreen, float drawn_scale,
+                                    int32_t local_x, int32_t local_y,
+                                    int& client_x, int& client_y) noexcept {
+    if (fullscreen) {
+        const auto view = window_viewport(client_w, client_h, source_w, source_h, true);
+        if (source_w > 0 && source_h > 0 && view.width > 0 && view.height > 0) {
+            client_x = static_cast<int>(std::lround(view.x + local_x * (view.width / source_w)));
+            client_y = static_cast<int>(std::lround(view.y + local_y * (view.height / source_h)));
+            return;
+        }
+    }
+    client_x = static_cast<int>(std::lround(local_x * drawn_scale));
+    client_y = static_cast<int>(std::lround(local_y * drawn_scale));
+}
 }
