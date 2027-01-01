@@ -37,6 +37,20 @@ struct UpdateState {
     int64_t checked_at = 0;      // seconds since 1970, 0 = never
 };
 
+// Builds the detached cmd.exe command line for running the update and relaunching WSM Manager
+// only on success (using && so a failing installer's exit code is preserved).
+std::wstring build_setup_install_command(const std::wstring& cmd_exe, const std::wstring& setup_exe,
+                                         const std::wstring& app_dir, const std::wstring& log_file,
+                                         const std::wstring& manager_exe);
+std::wstring build_winget_install_command(const std::wstring& cmd_exe, const std::wstring& manager_exe);
+
+// Error message recorded when a detached update process exits while this wsmd is still running.
+std::string update_install_exit_error(uint32_t exit_code);
+
+// Whether an automatic background install should run now. Skips retries once an error is recorded
+// until the next daily check or a manual retry clears it.
+bool should_auto_install(const UpdateState& s, bool runtime_stopped);
+
 class Updater {
 public:
     explicit Updater(std::string wsm_root);
@@ -49,6 +63,9 @@ public:
     // Starts the update in a process of its own (it outlives wsmd, which the installer closes).
     // The runtime must already be stopped.
     bool install(std::string& error);
+    // Launches a detached update command and monitors it so `installing` resets with an error if
+    // the process exits without replacing this wsmd.
+    bool start_install_process(const std::wstring& cmdline, std::string& error);
     // Called periodically by wsmd: checks once a day; with automatic updates on, installs when
     // `runtime_stopped`.
     void tick(bool runtime_stopped);
@@ -61,6 +78,8 @@ private:
     mutable std::mutex mu_;
     UpdateState st_;
     std::thread worker_;
+    std::thread install_watcher_;
+    void* stop_event_ = nullptr;
     std::atomic<bool> busy_{false};
 };
 

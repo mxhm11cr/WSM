@@ -166,7 +166,8 @@ int run_capture(const std::wstring& cmdline, std::string& out, DWORD timeout_ms)
 }
 
 // A process that outlives wsmd: no handle inheritance, outside wsmd's job, no console window.
-bool launch_detached(const std::wstring& cmdline) {
+// Returns the process handle so the caller can observe an unexpected exit (caller closes it).
+HANDLE launch_detached(const std::wstring& cmdline) {
     STARTUPINFOW si{}; si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
@@ -175,9 +176,9 @@ bool launch_detached(const std::wstring& cmdline) {
                              CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi);
     if (!ok) ok = CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
                                  nullptr, nullptr, &si, &pi);
-    if (!ok) return false;
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    return true;
+    if (!ok) return nullptr;
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
 }
 
 std::wstring system_cmd() {
@@ -207,7 +208,32 @@ int compare_versions(const std::string& a, const std::string& b) {
     return 0;
 }
 
+std::wstring build_setup_install_command(const std::wstring& cmd_exe, const std::wstring& setup_exe,
+                                         const std::wstring& app_dir, const std::wstring& log_file,
+                                         const std::wstring& manager_exe) {
+    return L"\"" + cmd_exe + L"\" /c \"\"" + setup_exe +
+           L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPGRADE=1 /DIR=\"" + app_dir +
+           L"\" /LOG=\"" + log_file + L"\" && start \"\" \"" + manager_exe + L"\"\"";
+}
+
+std::wstring build_winget_install_command(const std::wstring& cmd_exe, const std::wstring& manager_exe) {
+    return L"\"" + cmd_exe + L"\" /c winget upgrade --id " + widen(kWingetId) +
+           L" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
+           L" --override \"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPGRADE=1\" && start \"\" \"" + manager_exe + L"\"";
+}
+
+std::string update_install_exit_error(uint32_t exit_code) {
+    if (exit_code != 0)
+        return "The update didn't finish (exit code " + std::to_string(exit_code) + "). Try again or run the installer manually.";
+    return "The update exited without replacing WSM. Try again or run the installer manually.";
+}
+
+bool should_auto_install(const UpdateState& s, bool runtime_stopped) {
+    return s.available && s.automatic && runtime_stopped && !s.checking && !s.installing && s.error.empty();
+}
+
 Updater::Updater(std::string wsm_root) : root_(std::move(wsm_root)) {
+    stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     st_.current = kWsmVersion;
     std::error_code ec;
     st_.automatic = fs::exists(root_ + "\\runtime\\config\\auto-update", ec);
@@ -216,7 +242,10 @@ Updater::Updater(std::string wsm_root) : root_(std::move(wsm_root)) {
 }
 
 Updater::~Updater() {
+    if (stop_event_) SetEvent(static_cast<HANDLE>(stop_event_));
     if (worker_.joinable()) worker_.join();
+    if (install_watcher_.joinable()) install_watcher_.join();
+    if (stop_event_) CloseHandle(static_cast<HANDLE>(stop_event_));
 }
 
 UpdateState Updater::state() const {
@@ -317,10 +346,48 @@ void Updater::tick(bool runtime_stopped) {
     UpdateState s = state();
     if (s.checking || s.installing) return;
     if (unix_now() - s.checked_at > 24 * 3600) { check_async(); return; }
-    if (s.available && s.automatic && runtime_stopped) {
+    if (should_auto_install(s, runtime_stopped)) {
         std::string error;
         install(error);
     }
+}
+
+bool Updater::start_install_process(const std::wstring& cmd, std::string& error) {
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        st_.installing = true;
+        st_.error.clear();
+    }
+    if (install_watcher_.joinable()) install_watcher_.join();
+    HANDLE proc = launch_detached(cmd);
+    if (!proc) {
+        std::lock_guard<std::mutex> l(mu_);
+        st_.installing = false; st_.error = "The update couldn't be started."; error = st_.error;
+        return false;
+    }
+    // Normally the installer terminates this wsmd before replacing files. If it exits while wsmd
+    // is still alive, clear `installing` and record the failure so the UI doesn't stay stuck on
+    // "Updating" forever.
+    install_watcher_ = std::thread([this, proc] {
+        DWORD waited = WAIT_FAILED;
+        if (stop_event_) {
+            HANDLE handles[2] = { proc, static_cast<HANDLE>(stop_event_) };
+            waited = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+        } else {
+            waited = WaitForSingleObject(proc, INFINITE);
+        }
+        if (waited == WAIT_OBJECT_0) {
+            DWORD code = 0;
+            GetExitCodeProcess(proc, &code);
+            std::lock_guard<std::mutex> l(mu_);
+            if (st_.installing) {
+                st_.installing = false;
+                st_.error = update_install_exit_error(code);
+            }
+        }
+        CloseHandle(proc);
+    });
+    return true;
 }
 
 bool Updater::install(std::string& error) {
@@ -338,9 +405,7 @@ bool Updater::install(std::string& error) {
     const std::wstring manager = (bin / L"WsmManager.exe").wstring();
     std::wstring cmd;
     if (s.winget) {
-        cmd = L"\"" + system_cmd() + L"\" /c winget upgrade --id " + widen(kWingetId) +
-              L" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
-              L" --override \"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPGRADE=1\" & start \"\" \"" + manager + L"\"";
+        cmd = build_winget_install_command(system_cmd(), manager);
     } else {
         wchar_t tmp[MAX_PATH] = {};
         GetTempPathW(MAX_PATH, tmp);
@@ -362,15 +427,10 @@ bool Updater::install(std::string& error) {
             return false;
         }
         const fs::path app = bin.parent_path();
-        cmd = L"\"" + system_cmd() + L"\" /c \"\"" + setup.wstring() + L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPGRADE=1 /DIR=\"" +
-              app.wstring() + L"\" & start \"\" \"" + manager + L"\"\"";
+        const fs::path log_file = dir / (L"WSM-Setup-" + widen(s.latest) + L".log");
+        cmd = build_setup_install_command(system_cmd(), setup.wstring(), app.wstring(), log_file.wstring(), manager);
     }
-    if (!launch_detached(cmd)) {
-        std::lock_guard<std::mutex> l(mu_);
-        st_.installing = false; st_.error = "The update couldn't be started."; error = st_.error;
-        return false;
-    }
-    return true;
+    return start_install_process(cmd, error);
 }
 
 } // namespace wsm::runtime

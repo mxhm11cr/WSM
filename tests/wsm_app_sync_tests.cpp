@@ -86,6 +86,58 @@ int main() {
     CHECK(compare_versions("0.2.5", "0.2.4") == 1 && compare_versions("v0.2.4", "0.2.4") == 0);
     CHECK(compare_versions("0.10.0", "0.9.9") == 1 && compare_versions("0.2", "0.2.1") == -1);
     CHECK(compare_versions("0.3.0-beta", "0.3.0") == 0);
+    {
+        // Updater command lines must chain WsmManager relaunch with && so a failing installer's
+        // exit code is preserved, and include an Inno Setup log path for silent-upgrade failures.
+        const auto setup_cmd = build_setup_install_command(
+            L"C:\\Windows\\System32\\cmd.exe", L"C:\\Temp\\WSM-Setup-0.3.0.exe",
+            L"D:\\WSM", L"C:\\Temp\\WSM-Setup-0.3.0.log", L"D:\\WSM\\bin\\WsmManager.exe");
+        CHECK(setup_cmd.find(L"&& start \"\"") != std::wstring::npos);
+        CHECK(setup_cmd.find(L"/LOG=\"C:\\Temp\\WSM-Setup-0.3.0.log\"") != std::wstring::npos);
+        const auto winget_cmd = build_winget_install_command(
+            L"C:\\Windows\\System32\\cmd.exe", L"D:\\WSM\\bin\\WsmManager.exe");
+        CHECK(winget_cmd.find(L"&& start \"\"") != std::wstring::npos);
+        CHECK(update_install_exit_error(5).find("exit code 5") != std::string::npos);
+        CHECK(update_install_exit_error(0).find("without replacing WSM") != std::string::npos);
+
+        UpdateState us{};
+        us.available = true;
+        us.automatic = true;
+        CHECK(should_auto_install(us, true));
+        CHECK(!should_auto_install(us, false));
+        us.error = "previous failure";
+        CHECK(!should_auto_install(us, true));
+
+        // If a detached installer exits without terminating wsmd, Updater must clear `installing`
+        // and surface an error rather than staying stuck on "Updating" forever.
+        const auto tmp_root = (fs::temp_directory_path() / "wsm-updater-test").string();
+        std::error_code ec;
+        fs::create_directories(tmp_root, ec);
+        {
+            Updater u(tmp_root);
+            std::string err;
+            CHECK(u.start_install_process(L"C:\\Windows\\System32\\cmd.exe /c exit 5", err));
+            bool cleared = false;
+            for (int i = 0; i < 100; ++i) {
+                if (!u.state().installing) { cleared = true; break; }
+                Sleep(20);
+            }
+            CHECK(cleared);
+            CHECK(u.state().error.find("exit code 5") != std::string::npos);
+
+            // A second attempt after failure must work cleanly and also clear on a 0-exit process
+            // that didn't replace wsmd.
+            CHECK(u.start_install_process(L"C:\\Windows\\System32\\cmd.exe /c exit 0", err));
+            cleared = false;
+            for (int i = 0; i < 100; ++i) {
+                if (!u.state().installing) { cleared = true; break; }
+                Sleep(20);
+            }
+            CHECK(cleared);
+            CHECK(u.state().error.find("without replacing WSM") != std::string::npos);
+        }
+        fs::remove_all(tmp_root, ec);
+    }
     CHECK(pick_free_ssh_port(0) > 0);
     {
         const std::string up = "{\"type\":\"btn\",\"data\":{\"down\":true,\"button\":\"wheel-up\"}},{\"type\":\"btn\",\"data\":{\"down\":false,\"button\":\"wheel-up\"}}";

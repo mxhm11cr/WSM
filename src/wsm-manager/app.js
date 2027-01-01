@@ -722,12 +722,15 @@ async function refreshUpdate() {
   b.disabled = !!(u.checking || u.installing);
   if (u.installing) { note.textContent = `Installing WSM ${u.latest}… WSM closes and opens again.`; b.textContent = "Updating"; }
   else if (u.checking) { note.textContent = "Checking for updates…"; b.textContent = "Checking"; }
-  else if (u.available) { note.textContent = T(`WSM ${u.latest} is available.`) + (u.winget ? " " + T("It installs through winget.") : ""); b.textContent = `Update to ${u.latest}`; }
+  else if (u.available) {
+    note.textContent = u.error || (T(`WSM ${u.latest} is available.`) + (u.winget ? " " + T("It installs through winget.") : ""));
+    b.textContent = `Update to ${u.latest}`;
+  }
   else if (u.error) { note.textContent = u.error; b.textContent = "Check now"; }
   else if (u.checked_at) { note.textContent = `Up to date. Last checked ${new Date(u.checked_at * 1000).toLocaleString()}.`; b.textContent = "Check now"; }
   else { note.textContent = "Checks for updates once a day."; b.textContent = "Check now"; }
   clearTimeout(updatePoll);
-  if (u.checking && $("settings").classList.contains("open")) updatePoll = setTimeout(refreshUpdate, 1500);
+  if ((u.checking || u.installing) && $("settings").classList.contains("open")) updatePoll = setTimeout(refreshUpdate, 1500);
 }
 $("update-action").onclick = async () => {
   if (updateState?.available) {
