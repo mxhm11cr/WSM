@@ -23,6 +23,11 @@ add_executable(wsm_fullscreen_tests wsm_fullscreen_tests.cpp)
 target_link_libraries(wsm_fullscreen_tests PRIVATE wsm-compositor)
 add_test(NAME wsm_fullscreen_tests COMMAND wsm_fullscreen_tests)
 
+add_executable(wsm_ime_tests wsm_ime_tests.cpp)
+target_link_libraries(wsm_ime_tests PRIVATE wsm-compositor)
+add_test(NAME wsm_ime_tests COMMAND wsm_ime_tests)
+set_tests_properties(wsm_ime_tests PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(wsm_qmp_inheritance_tests wsm_qmp_inheritance_tests.cpp)
 target_link_libraries(wsm_qmp_inheritance_tests PRIVATE wsm-core)
 add_test(NAME wsm_qmp_inheritance_tests COMMAND wsm_qmp_inheritance_tests)
