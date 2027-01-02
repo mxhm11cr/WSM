@@ -623,8 +623,20 @@ body.dropping .drop-card .arrow { animation-play-state: running; }
 .page-hero p { margin: 4px 0 0; color: var(--ink-2); font-size: var(--t-sm); }
 .settings-body { padding: 14px 34px 34px; }
 .group-card { border-radius: 14px; background: var(--solid); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16,24,48,.04); }
-.row { padding: 15px 18px; min-height: 56px; }
-.row + .row { border-top: 1px solid var(--line); margin-left: 18px; padding-left: 0; }
+.row { position: relative; padding: 15px 18px; min-height: 56px; }
+.row + .row { border-top: 0; margin-left: 0; padding-left: 18px; }
+.usb-list + .row { border-top: 0; }
+.group-card > :not([hidden]) ~ .row:not([hidden])::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+.usb-list > .row + .row { border-top: 1px solid var(--line); }
 .row-title { font-size: var(--t-base); }
 .row-sub { font-size: 12.5px; color: var(--ink-3); }
 .settings select, .resources-line select {
